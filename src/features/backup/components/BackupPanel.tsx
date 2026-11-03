@@ -10,7 +10,7 @@ type BackupPanelProps = {
   onImport: (payload: BackupPayload, mode: BackupRestoreMode, password: string) => Promise<void>;
 };
 
-const emptyPreview: BackupRestorePreview = { accounts: 0, auditLogs: 0, financialCategories: 0, fixedExpenses: 0, purchases: 0, stores: 0, suppliers: 0 };
+const emptyPreview: BackupRestorePreview = { accounts: 0, accountsReceivable: 0, auditLogs: 0, financialCategories: 0, fixedExpenses: 0, purchases: 0, stores: 0, suppliers: 0 };
 
 export function BackupPanel({ data, onImport }: BackupPanelProps) {
   const [payload, setPayload] = useState<BackupPayload | null>(null);
@@ -102,6 +102,7 @@ export function BackupPanel({ data, onImport }: BackupPanelProps) {
             <p><strong>{preview.suppliers}</strong><br />fornecedores</p>
             <p><strong>{preview.purchases}</strong><br />compras</p>
             <p><strong>{preview.accounts}</strong><br />contas</p>
+            <p><strong>{preview.accountsReceivable}</strong><br />a receber</p>
             <p><strong>{preview.fixedExpenses}</strong><br />despesas</p>
             <p><strong>{preview.financialCategories}</strong><br />categorias</p>
             <p><strong>{preview.auditLogs}</strong><br />logs exportados</p>

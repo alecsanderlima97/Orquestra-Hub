@@ -7,6 +7,7 @@ const restorableCollections = [
   ["suppliers", "suppliers"],
   ["purchases", "purchases"],
   ["accounts", "accountsPayable"],
+  ["accountsReceivable", "accountsReceivable"],
   ["fixedExpenses", "fixedExpenses"],
   ["financialCategories", "financialCategories"],
 ] as const;
@@ -15,6 +16,7 @@ export type BackupRestoreMode = "add" | "replace";
 
 export type BackupRestorePreview = {
   accounts: number;
+  accountsReceivable: number;
   auditLogs: number;
   financialCategories: number;
   fixedExpenses: number;
@@ -23,7 +25,7 @@ export type BackupRestorePreview = {
   suppliers: number;
 };
 
-export type BackupPayload = Partial<Record<"accounts" | "auditLogs" | "financialCategories" | "fixedExpenses" | "purchases" | "stores" | "suppliers", unknown>> & {
+export type BackupPayload = Partial<Record<"accounts" | "accountsReceivable" | "auditLogs" | "financialCategories" | "fixedExpenses" | "purchases" | "stores" | "suppliers", unknown>> & {
   exportedAt?: string;
   settings?: { receiptRequiredOnPayment?: boolean };
   version?: number;
@@ -86,6 +88,7 @@ export function parseBackupPayload(raw: string): BackupPayload {
 export function previewBackupPayload(payload: BackupPayload): BackupRestorePreview {
   return {
     accounts: asItems(payload.accounts).length,
+    accountsReceivable: asItems(payload.accountsReceivable).length,
     auditLogs: asItems(payload.auditLogs).length,
     financialCategories: asItems(payload.financialCategories).length,
     fixedExpenses: asItems(payload.fixedExpenses).length,

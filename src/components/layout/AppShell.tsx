@@ -2,6 +2,7 @@
 
 import {
   BarChart3,
+  BadgeDollarSign,
   CreditCard,
   CalendarClock,
   FileText,
@@ -30,6 +31,7 @@ const navigation = [
   { description: "Cadastro, busca e consulta dos fornecedores.", id: "fornecedores", label: "Fornecedores", icon: Truck },
   { description: "Lançamento de notas e geração de parcelas.", id: "compras", label: "Compras", icon: FileText },
   { description: "Controle de boletos, baixas, filtros e comprovantes.", id: "contas-a-pagar", label: "Contas a pagar", icon: CreditCard },
+  { description: "Controle de entradas, parcelas, recebimentos e baixas.", id: "contas-a-receber", label: "Contas a receber", icon: BadgeDollarSign },
   { description: "Despesas mensais, recorrência e alertas de vencimento.", id: "despesas-fixas", label: "Despesas fixas", icon: CalendarClock },
   { description: "Resumo financeiro por loja, fornecedor e operação.", id: "relatorios", label: "Relatórios", icon: BarChart3 },
   { description: "Histórico financeiro e auditoria das principais alterações.", id: "auditoria", label: "Auditoria", icon: History },

@@ -7,9 +7,10 @@ import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVi
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
 import { SortableHeader, type SortDirection } from "@/components/ui/SortableHeader";
 import type { AccountPayable } from "@/features/accounts-payable/types/accountPayableTypes";
+import type { AccountReceivable, AccountReceivableStatus } from "@/features/accounts-receivable/types/accountReceivableTypes";
 import type { FixedExpense } from "@/features/fixed-expenses/types/fixedExpenseTypes";
 import type { Purchase } from "@/features/purchases/types/purchaseTypes";
-import { compareDateBR, parseBRL, parseDateBR } from "@/lib/formatters/br";
+import { compareDateBR, parseBRL, parseDateBR, todaySaoPaulo } from "@/lib/formatters/br";
 
 const money = new Intl.NumberFormat("pt-BR", { currency: "BRL", style: "currency" });
 const all = "Todos";
@@ -17,6 +18,19 @@ const fieldClass = "mt-2 h-11 w-full rounded-md border border-slate-300 bg-white
 
 function total(items: AccountPayable[]) {
   return items.reduce((sum, item) => sum + parseBRL(item.amount), 0);
+}
+
+function receivableStatus(item: AccountReceivable): AccountReceivableStatus {
+  if (item.status === "A receber" && parseDateBR(item.dueDate).getTime() < todaySaoPaulo().getTime()) return "Atrasado";
+  return item.status;
+}
+
+function totalReceived(items: AccountReceivable[]) {
+  return items.reduce((sum, item) => sum + parseBRL(item.receivedAmount || "R$ 0,00"), 0);
+}
+
+function totalRemaining(items: AccountReceivable[]) {
+  return items.reduce((sum, item) => sum + parseBRL(item.remainingAmount || item.amount), 0);
 }
 
 function options(values: string[]) {
@@ -61,12 +75,14 @@ function downloadCsv(filename: string, rows: (string | number)[][]) {
   URL.revokeObjectURL(url);
 }
 
-export function FinancialReports({ accounts, fixedExpenses, purchases }: { accounts: AccountPayable[]; fixedExpenses: FixedExpense[]; purchases: Purchase[] }) {
-  const [filters, setFilters] = useState({ category: all, end: "", invoice: "", start: "", status: all, store: all, supplier: all });
+const receivableStatusOptions: (typeof all | AccountReceivableStatus)[] = [all, "A receber", "Recebido parcialmente", "Recebido", "Atrasado", "Cancelado", "Renegociado"];
+
+export function FinancialReports({ accounts, fixedExpenses, purchases, receivables }: { accounts: AccountPayable[]; fixedExpenses: FixedExpense[]; purchases: Purchase[]; receivables: AccountReceivable[] }) {
+  const [filters, setFilters] = useState({ category: all, end: "", invoice: "", receivableStatus: all as typeof all | AccountReceivableStatus, start: "", status: all, store: all, supplier: all });
   const [showReportForm, setShowReportForm] = useState(false);
-  const stores = options([...accounts.map((item) => item.store), ...purchases.map((item) => item.store)]);
-  const suppliers = options([...accounts.map((item) => item.supplier), ...purchases.map((item) => item.supplier)]);
-  const categories = options(accounts.map((item) => item.categoryName || "Sem categoria"));
+  const stores = options([...accounts.map((item) => item.store), ...purchases.map((item) => item.store), ...receivables.map((item) => item.store)]);
+  const suppliers = options([...accounts.map((item) => item.supplier), ...purchases.map((item) => item.supplier), ...receivables.map((item) => item.payerName)]);
+  const categories = options([...accounts.map((item) => item.categoryName || "Sem categoria"), ...receivables.map((item) => item.categoryName || "Sem categoria")]);
   const filteredAccounts = useMemo(
     () => accounts.filter((item) =>
       (filters.store === all || item.store === filters.store)
@@ -87,13 +103,26 @@ export function FinancialReports({ accounts, fixedExpenses, purchases }: { accou
     ),
     [purchases, filters],
   );
+  const filteredReceivables = useMemo(
+    () => receivables.filter((item) =>
+      (filters.store === all || item.store === filters.store)
+      && (filters.supplier === all || item.payerName === filters.supplier)
+      && (filters.category === all || (item.categoryName || "Sem categoria") === filters.category)
+      && (filters.receivableStatus === all || receivableStatus(item) === filters.receivableStatus)
+      && (!filters.invoice.trim() || (item.invoiceNumber || "").toLocaleLowerCase("pt-BR").includes(filters.invoice.trim().toLocaleLowerCase("pt-BR")))
+      && inPeriod(item.dueDate, filters.start, filters.end),
+    ),
+    [receivables, filters],
+  );
   const paid = filteredAccounts.filter((item) => item.status === "Pago");
   const open = filteredAccounts.filter((item) => item.status !== "Pago");
-  const overdue = filteredAccounts.filter((item) => item.status === "Atrasado");
   const byCategory = group(filteredAccounts, "categoryName");
   const byStore = group(filteredAccounts, "store");
   const bySupplier = group(filteredAccounts, "supplier");
   const orderedAccounts = filteredAccounts.toSorted((a, b) => compareDateBR(a.dueDate, b.dueDate));
+  const receivedTotal = totalReceived(filteredReceivables);
+  const receivableOpenTotal = totalRemaining(filteredReceivables);
+  const realizedBalance = receivedTotal - total(paid);
   const nextMonth = useMemo(() => {
     const now = new Date();
     const month = now.getMonth() === 11 ? 0 : now.getMonth() + 1;
@@ -114,8 +143,8 @@ export function FinancialReports({ accounts, fixedExpenses, purchases }: { accou
       total: fixedTotal + accountsTotal,
     };
   }, [accounts, fixedExpenses]);
-  const clear = () => setFilters({ category: all, end: "", invoice: "", start: "", status: all, store: all, supplier: all });
-  const filterLine = `Período: ${filters.start || "Início"} até ${filters.end || "Atual"} · Nota: ${filters.invoice || "Todas"} · Loja: ${filters.store} · Fornecedor: ${filters.supplier} · Categoria: ${filters.category} · Status: ${filters.status}`;
+  const clear = () => setFilters({ category: all, end: "", invoice: "", receivableStatus: all, start: "", status: all, store: all, supplier: all });
+  const filterLine = `Período: ${filters.start || "Início"} até ${filters.end || "Atual"} · Nota: ${filters.invoice || "Todas"} · Loja: ${filters.store} · Fornecedor/pagador: ${filters.supplier} · Categoria: ${filters.category} · Status a pagar: ${filters.status} · Status a receber: ${filters.receivableStatus}`;
   const exportExcel = () => downloadCsv(`relatorio-financeiro-${new Date().toISOString().slice(0, 10)}.csv`, [
     ["Orquestra Hub - Relatório financeiro"],
     [filterLine],
@@ -127,6 +156,16 @@ export function FinancialReports({ accounts, fixedExpenses, purchases }: { accou
     ["Compras e notas"],
     ["Nota", "Data", "Fornecedor", "Loja", "Descrição", "Total"],
     ...filteredPurchases.map((item) => [item.invoiceNumber, item.issueDate, item.supplier, item.store, item.description || "Não informado", item.total]),
+    [],
+    ["Contas a receber"],
+    ["Documento", "Origem/Pagador", "Categoria", "Loja", "Descrição", "Vencimento", "Valor", "Recebido", "Saldo", "Status"],
+    ...filteredReceivables.map((item) => [item.invoiceNumber || "Sem documento", item.payerName, item.categoryName || "Sem categoria", item.store || "Sem loja", item.description, item.dueDate, item.amount, item.receivedAmount || "R$ 0,00", item.remainingAmount || item.amount, receivableStatus(item)]),
+    [],
+    ["Comparativo do período"],
+    ["Total recebido", receivedTotal],
+    ["Total pago", total(paid)],
+    ["Saldo realizado", realizedBalance],
+    ["Saldo a receber", receivableOpenTotal],
     [],
     [`Previsão do próximo mês - ${nextMonth.label}`],
     ["Tipo", "Descrição", "Favorecido/Fornecedor", "Loja", "Vencimento", "Valor"],
@@ -142,6 +181,7 @@ export function FinancialReports({ accounts, fixedExpenses, purchases }: { accou
     if (!reportWindow) return;
     const accountRows = orderedAccounts.length ? orderedAccounts.map((item) => `<tr><td>${escapeHtml(item.invoiceNumber || "Sem nota")}</td><td>${escapeHtml(item.supplier)}</td><td>${escapeHtml(item.categoryName || "Sem categoria")}</td><td>${escapeHtml(item.store)}</td><td>${escapeHtml(item.installment)}</td><td>${escapeHtml(item.dueDate)}</td><td>${escapeHtml(item.amount)}</td><td>${escapeHtml(item.status)}</td></tr>`).join("") : `<tr><td colspan="8" class="empty">Nenhuma conta encontrada.</td></tr>`;
     const purchaseRows = filteredPurchases.length ? filteredPurchases.map((item) => `<tr><td>${escapeHtml(item.invoiceNumber)}</td><td>${escapeHtml(item.issueDate)}</td><td>${escapeHtml(item.supplier)}</td><td>${escapeHtml(item.store)}</td><td>${escapeHtml(item.description || "Não informado")}</td><td>${escapeHtml(item.total)}</td></tr>`).join("") : `<tr><td colspan="6" class="empty">Nenhuma compra encontrada.</td></tr>`;
+    const receivableRows = filteredReceivables.length ? filteredReceivables.map((item) => `<tr><td>${escapeHtml(item.invoiceNumber || "Sem documento")}</td><td>${escapeHtml(item.payerName)}</td><td>${escapeHtml(item.categoryName || "Sem categoria")}</td><td>${escapeHtml(item.store || "Sem loja")}</td><td>${escapeHtml(item.description)}</td><td>${escapeHtml(item.dueDate)}</td><td>${escapeHtml(item.amount)}</td><td>${escapeHtml(item.receivedAmount || "R$ 0,00")}</td><td>${escapeHtml(item.remainingAmount || item.amount)}</td><td>${escapeHtml(receivableStatus(item))}</td></tr>`).join("") : `<tr><td colspan="10" class="empty">Nenhum recebimento encontrado.</td></tr>`;
     const forecastRows = [
       ...nextMonth.fixedExpenses.map((item) => `<tr><td>Despesa fixa</td><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.payee)}</td><td>${escapeHtml(item.store)}</td><td>Dia ${item.dueDay}</td><td>${escapeHtml(item.amount)}</td></tr>`),
       ...nextMonth.accounts.map((item) => `<tr><td>Conta lançada</td><td>${escapeHtml(item.invoiceNumber || item.categoryName || "Sem nota")}</td><td>${escapeHtml(item.supplier)}</td><td>${escapeHtml(item.store)}</td><td>${escapeHtml(item.dueDate)}</td><td>${escapeHtml(item.amount)}</td></tr>`),
@@ -156,10 +196,12 @@ export function FinancialReports({ accounts, fixedExpenses, purchases }: { accou
       .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; } .empty { color: #64748b; text-align: center; } @media print { body { padding: 18px; } }
     </style></head><body>
       <header><h1>Orquestra Hub - Relatório financeiro</h1><p class="meta">${escapeHtml(filterLine)}<br />Gerado em ${escapeHtml(new Date().toLocaleString("pt-BR"))}</p></header>
-      <section class="cards"><div class="card"><small>Compras lançadas</small><strong>${filteredPurchases.length}</strong><small>${money.format(filteredPurchases.reduce((sum, item) => sum + parseBRL(item.total), 0))}</small></div><div class="card"><small>Total em aberto</small><strong>${money.format(total(open))}</strong><small>${open.length} conta(s)</small></div><div class="card"><small>Total pago</small><strong>${money.format(total(paid))}</strong><small>${paid.length} baixa(s)</small></div><div class="card"><small>Total atrasado</small><strong>${money.format(total(overdue))}</strong><small>${overdue.length} vencida(s)</small></div><div class="card"><small>Com comprovante</small><strong>${filteredAccounts.filter((item) => item.receiptName).length}</strong><small>Pagamentos documentados</small></div></section>
+      <section class="cards"><div class="card"><small>Compras lançadas</small><strong>${filteredPurchases.length}</strong><small>${money.format(filteredPurchases.reduce((sum, item) => sum + parseBRL(item.total), 0))}</small></div><div class="card"><small>Total em aberto</small><strong>${money.format(total(open))}</strong><small>${open.length} conta(s)</small></div><div class="card"><small>Total pago</small><strong>${money.format(total(paid))}</strong><small>${paid.length} baixa(s)</small></div><div class="card"><small>Total recebido</small><strong>${money.format(receivedTotal)}</strong><small>${filteredReceivables.length} recebimento(s)</small></div><div class="card"><small>Saldo realizado</small><strong>${money.format(realizedBalance)}</strong><small>Recebido menos pago</small></div></section>
+      <h2>Comparativo do período</h2><table><tbody><tr><th>Total recebido</th><td>${money.format(receivedTotal)}</td><th>Total pago</th><td>${money.format(total(paid))}</td></tr><tr><th>Saldo realizado</th><td>${money.format(realizedBalance)}</td><th>Saldo a receber</th><td>${money.format(receivableOpenTotal)}</td></tr></tbody></table>
       <section class="grid"><div><h2>Por categoria</h2><table><thead><tr><th>Categoria</th><th>Qtd.</th><th>Aberto</th><th>Pago</th><th>Atrasado</th></tr></thead><tbody>${breakdownRows(byCategory)}</tbody></table></div><div><h2>Por loja</h2><table><thead><tr><th>Loja</th><th>Qtd.</th><th>Aberto</th><th>Pago</th><th>Atrasado</th></tr></thead><tbody>${breakdownRows(byStore)}</tbody></table></div><div><h2>Por fornecedor</h2><table><thead><tr><th>Fornecedor</th><th>Qtd.</th><th>Aberto</th><th>Pago</th><th>Atrasado</th></tr></thead><tbody>${breakdownRows(bySupplier)}</tbody></table></div></section>
       <h2>Pagamentos do período</h2><table><thead><tr><th>Nota</th><th>Fornecedor</th><th>Categoria</th><th>Loja</th><th>Parcela</th><th>Vencimento</th><th>Valor</th><th>Status</th></tr></thead><tbody>${accountRows}</tbody></table>
       <h2>Compras/notas lançadas no período</h2><table><thead><tr><th>Nota</th><th>Data</th><th>Fornecedor</th><th>Loja</th><th>Descrição</th><th>Total</th></tr></thead><tbody>${purchaseRows}</tbody></table>
+      <h2>Contas a receber do período</h2><table><thead><tr><th>Documento</th><th>Origem/Pagador</th><th>Categoria</th><th>Loja</th><th>Descrição</th><th>Vencimento</th><th>Valor</th><th>Recebido</th><th>Saldo</th><th>Status</th></tr></thead><tbody>${receivableRows}</tbody></table>
       <h2>Previsão do próximo mês - ${escapeHtml(nextMonth.label)}</h2><div class="cards"><div class="card"><small>Despesas fixas</small><strong>${money.format(nextMonth.fixedTotal)}</strong></div><div class="card"><small>Outras contas lançadas</small><strong>${money.format(nextMonth.accountsTotal)}</strong></div><div class="card"><small>Total previsto</small><strong>${money.format(nextMonth.total)}</strong></div></div><table><thead><tr><th>Tipo</th><th>Descrição</th><th>Favorecido/Fornecedor</th><th>Loja</th><th>Vencimento</th><th>Valor</th></tr></thead><tbody>${forecastRows}</tbody></table>
     </body></html>`);
     reportWindow.document.close();
@@ -185,28 +227,31 @@ export function FinancialReports({ accounts, fixedExpenses, purchases }: { accou
               ))}
             </div>
           </div>
-          <p className="text-sm text-slate-500">{filteredAccounts.length} conta(s) e {filteredPurchases.length} compra(s) encontradas</p>
+          <p className="text-sm text-slate-500">{filteredAccounts.length} conta(s), {filteredReceivables.length} recebimento(s) e {filteredPurchases.length} compra(s) encontrados</p>
         </div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-7">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-8">
         <Filter label="Data inicial"><input className={fieldClass} onChange={(event) => setFilters({ ...filters, start: event.target.value })} type="date" value={filters.start} /></Filter>
         <Filter label="Data final"><input className={fieldClass} onChange={(event) => setFilters({ ...filters, end: event.target.value })} type="date" value={filters.end} /></Filter>
         <Filter label="Número da nota"><input className={fieldClass} onChange={(event) => setFilters({ ...filters, invoice: event.target.value })} placeholder="NF 1003" type="search" value={filters.invoice} /></Filter>
         <Filter label="Loja"><select className={fieldClass} onChange={(event) => setFilters({ ...filters, store: event.target.value })} value={filters.store}>{stores.map((item) => <option key={item}>{item}</option>)}</select></Filter>
-        <Filter label="Fornecedor"><select className={fieldClass} onChange={(event) => setFilters({ ...filters, supplier: event.target.value })} value={filters.supplier}>{suppliers.map((item) => <option key={item}>{item}</option>)}</select></Filter>
+        <Filter label="Fornecedor/pagador"><select className={fieldClass} onChange={(event) => setFilters({ ...filters, supplier: event.target.value })} value={filters.supplier}>{suppliers.map((item) => <option key={item}>{item}</option>)}</select></Filter>
         <Filter label="Categoria"><select className={fieldClass} onChange={(event) => setFilters({ ...filters, category: event.target.value })} value={filters.category}>{categories.map((item) => <option key={item}>{item}</option>)}</select></Filter>
         <Filter label="Status"><select className={fieldClass} onChange={(event) => setFilters({ ...filters, status: event.target.value })} value={filters.status}><option>{all}</option><option>Aberto</option><option>Pago</option><option>Atrasado</option></select></Filter>
+        <Filter label="Status recebimento"><select className={fieldClass} onChange={(event) => setFilters({ ...filters, receivableStatus: event.target.value as typeof all | AccountReceivableStatus })} value={filters.receivableStatus}>{receivableStatusOptions.map((item) => <option key={item}>{item}</option>)}</select></Filter>
         </div>
-        <div className="flex gap-2 md:col-span-2 xl:col-span-6 xl:justify-end">
+        <div className="flex gap-2 md:col-span-2 xl:col-span-8 xl:justify-end">
           <button className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50" onClick={clear} type="button"><RotateCcw size={16} />Limpar filtros</button>
           <button className="inline-flex h-10 items-center gap-2 rounded-md border border-emerald-700 px-4 text-sm font-semibold text-emerald-800 hover:bg-emerald-50" onClick={exportExcel} title="Baixar os dados filtrados em CSV compatível com Excel" type="button"><Download size={17} />Exportar Excel</button>
           <button className="inline-flex h-10 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800" onClick={printReport} title="Imprimir ou salvar somente este relatório em PDF" type="button"><Printer size={17} />Imprimir relatório</button>
         </div>
       </div> : null}
       <div className="hidden print:block"><h2 className="text-xl font-bold">Orquestra Hub - Relatório financeiro</h2><p className="mt-1 text-sm">{filterLine}</p></div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"><ReportCard label="Compras lançadas" tone="neutral" value={String(filteredPurchases.length)} helper={money.format(filteredPurchases.reduce((sum, item) => sum + parseBRL(item.total), 0))} /><ReportCard label="Total em aberto" tone="warning" value={money.format(total(open))} helper={`${open.length} conta(s)`} /><ReportCard label="Total pago" tone="success" value={money.format(total(paid))} helper={`${paid.length} baixa(s)`} /><ReportCard label="Total atrasado" tone="danger" value={money.format(total(overdue))} helper={`${overdue.length} vencida(s)`} /><ReportCard label="Com comprovante" tone="neutral" value={String(filteredAccounts.filter((item) => item.receiptName).length)} helper="Pagamentos documentados" /></div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"><ReportCard label="Compras lançadas" tone="neutral" value={String(filteredPurchases.length)} helper={money.format(filteredPurchases.reduce((sum, item) => sum + parseBRL(item.total), 0))} /><ReportCard label="Total em aberto" tone="warning" value={money.format(total(open))} helper={`${open.length} conta(s)`} /><ReportCard label="Total pago" tone="success" value={money.format(total(paid))} helper={`${paid.length} baixa(s)`} /><ReportCard label="Total recebido" tone="success" value={money.format(receivedTotal)} helper={`${filteredReceivables.length} recebimento(s)`} /><ReportCard label="Saldo realizado" tone={realizedBalance >= 0 ? "neutral" : "danger"} value={money.format(realizedBalance)} helper="Recebido menos pago" /></div>
+      <CashFlowComparison paid={total(paid)} received={receivedTotal} remaining={receivableOpenTotal} />
       <NextMonthForecast forecast={nextMonth} />
       <div className="grid gap-5 xl:grid-cols-3"><Breakdown storageKey="reports-breakdown-category" title="Detalhamento por categoria" items={byCategory} /><Breakdown storageKey="reports-breakdown-store" title="Detalhamento por loja" items={byStore} /><Breakdown storageKey="reports-breakdown-supplier" title="Detalhamento por fornecedor" items={bySupplier} /></div>
       <ReportTable accounts={orderedAccounts} />
+      <AccountsReceivableReportTable accounts={filteredReceivables} />
       <PurchasesReportTable purchases={filteredPurchases} />
     </div>
   );
@@ -241,6 +286,35 @@ function NextMonthForecast({ forecast }: { forecast: { accounts: AccountPayable[
     </div>
   </CollapsiblePanel>;
 }
+
+function CashFlowComparison({ paid, received, remaining }: { paid: number; received: number; remaining: number }) {
+  return <CollapsiblePanel defaultOpen description="Comparação independente entre o que entrou e o que foi pago no período filtrado." eyebrow="Visão financeira" storageKey="reports-cash-flow-comparison-open" title="Recebido x pago">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ReportCard helper="Baixas confirmadas" label="Total recebido" tone="success" value={money.format(received)} />
+      <ReportCard helper="Contas a pagar pagas" label="Total pago" tone="warning" value={money.format(paid)} />
+      <ReportCard helper="Entradas menos saídas" label="Saldo realizado" tone={received - paid >= 0 ? "neutral" : "danger"} value={money.format(received - paid)} />
+      <ReportCard helper="Ainda não recebido" label="Saldo a receber" tone="neutral" value={money.format(remaining)} />
+    </div>
+  </CollapsiblePanel>;
+}
+
+type ReceivableReportSortKey = "amount" | "description" | "dueDate" | "invoiceNumber" | "payerName" | "status" | "store";
+
+function AccountsReceivableReportTable({ accounts }: { accounts: AccountReceivable[] }) {
+  const [sort, setSort] = useState<{ direction: SortDirection; key: ReceivableReportSortKey }>({ direction: "asc", key: "dueDate" });
+  const [showAll, setShowAll] = useState(false);
+  const orderedAccounts = useMemo(() => accounts.toSorted((a, b) => {
+    const left = sort.key === "amount" ? parseBRL(a.amount) : sort.key === "dueDate" ? parseDateBR(a.dueDate).getTime() : sort.key === "status" ? receivableStatus(a) : (a[sort.key] || "");
+    const right = sort.key === "amount" ? parseBRL(b.amount) : sort.key === "dueDate" ? parseDateBR(b.dueDate).getTime() : sort.key === "status" ? receivableStatus(b) : (b[sort.key] || "");
+    const comparison = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), "pt-BR", { numeric: true, sensitivity: "base" });
+    return sort.direction === "asc" ? comparison : -comparison;
+  }), [accounts, sort]);
+  const visibleAccounts = showAll ? orderedAccounts : orderedAccounts.slice(0, DEFAULT_LIST_LIMIT);
+  const requestSort = (key: ReceivableReportSortKey) => setSort((current) => ({ direction: current.key === key && current.direction === "asc" ? "desc" : "asc", key }));
+
+  return <CollapsiblePanel defaultOpen description="Entradas filtradas por período, documento, origem, loja e status." eyebrow="Recebimentos" storageKey="reports-receivables-open" title="Contas a receber do período"><div className={showAll && orderedAccounts.length > DEFAULT_LIST_LIMIT ? "max-h-[560px] overflow-auto" : "overflow-x-auto"}><table className="w-full min-w-[1120px] text-left text-sm"><thead className="sticky top-0 z-10 bg-slate-50 text-slate-600"><tr><SortableHeader active={sort.key === "payerName"} direction={sort.direction} label="Origem/Pagador" onClick={() => requestSort("payerName")} className="px-5 py-3" /><SortableHeader active={sort.key === "invoiceNumber"} direction={sort.direction} label="Documento" onClick={() => requestSort("invoiceNumber")} className="px-5 py-3" /><SortableHeader active={sort.key === "description"} direction={sort.direction} label="Descrição" onClick={() => requestSort("description")} className="px-5 py-3" /><SortableHeader active={sort.key === "store"} direction={sort.direction} label="Loja" onClick={() => requestSort("store")} className="px-5 py-3" /><SortableHeader active={sort.key === "dueDate"} direction={sort.direction} label="Vencimento" onClick={() => requestSort("dueDate")} className="px-5 py-3" /><SortableHeader active={sort.key === "amount"} direction={sort.direction} label="Valor" onClick={() => requestSort("amount")} className="px-5 py-3" /><th className="px-5 py-3">Recebido</th><th className="px-5 py-3">Saldo</th><SortableHeader active={sort.key === "status"} direction={sort.direction} label="Status" onClick={() => requestSort("status")} className="px-5 py-3" /></tr></thead><tbody className="divide-y divide-slate-100">{orderedAccounts.length ? visibleAccounts.map((item) => <tr key={item.id}><td className="px-5 py-3 font-medium">{item.payerName}</td><td className="px-5 py-3">{item.invoiceNumber || "Sem documento"}</td><td className="max-w-[230px] break-words px-5 py-3">{item.description}</td><td className="px-5 py-3">{item.store || "Sem loja"}</td><td className="px-5 py-3">{item.dueDate}</td><td className="px-5 py-3 font-medium"><SensitiveValue value={item.amount} /></td><td className="px-5 py-3"><SensitiveValue value={item.receivedAmount || "R$ 0,00"} /></td><td className="px-5 py-3"><SensitiveValue value={item.remainingAmount || item.amount} /></td><td className="px-5 py-3">{receivableStatus(item)}</td></tr>) : <tr><td className="px-5 py-8 text-center text-slate-500" colSpan={9}>Nenhum recebimento encontrado.</td></tr>}</tbody></table></div><ListVisibilityToggle expanded={showAll} onToggle={() => setShowAll((current) => !current)} total={orderedAccounts.length} /></CollapsiblePanel>;
+}
+
 function Breakdown({ items, storageKey, title }: { items: { name: string; open: number; overdue: number; paid: number; count: number }[]; storageKey: string; title: string }) {
   const [showAll, setShowAll] = useState(false);
   const visibleItems = showAll ? items : items.slice(0, DEFAULT_LIST_LIMIT);

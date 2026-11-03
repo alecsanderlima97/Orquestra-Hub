@@ -20,6 +20,10 @@ import { AccountsPayableSummary } from "@/features/accounts-payable/components/A
 import type { AccountsPayableSummaryItem } from "@/features/accounts-payable/components/AccountsPayableSummary";
 import { AccountsPayableHistory } from "@/features/accounts-payable/components/AccountsPayableHistory";
 import { AccountsPayableTable } from "@/features/accounts-payable/components/AccountsPayableTable";
+import { AccountsReceivablePanel } from "@/features/accounts-receivable/components/AccountsReceivablePanel";
+import { AccountReceivableReceiveModal, type AccountReceivableReceiveForm } from "@/features/accounts-receivable/components/AccountReceivableReceiveModal";
+import { createAccountsReceivable, deleteAccountReceivable, listAccountsReceivable, markAccountReceivableAsReceived, updateAccountReceivable } from "@/features/accounts-receivable/services/accountReceivableService";
+import type { AccountReceivable, AccountReceivableForm } from "@/features/accounts-receivable/types/accountReceivableTypes";
 import { PaymentConfirmModal } from "@/features/accounts-payable/components/PaymentConfirmModal";
 import { createAccountPayable, deleteAccountPayable, listAccountsByFixedExpense, listAccountsPayable, markAccountAsPaid, updateAccountPayable } from "@/features/accounts-payable/services/accountPayableService";
 import type { AccountPayable } from "@/features/accounts-payable/types/accountPayableTypes";
@@ -88,6 +92,11 @@ const money = new Intl.NumberFormat("pt-BR", { currency: "BRL", style: "currency
 const demoUserId = "demo-user";
 const salesWhatsapp = (process.env.NEXT_PUBLIC_SALES_WHATSAPP || "5515998478705").replace(/\D/g, "");
 type EditTarget = { kind: "store"; item: Store } | { kind: "supplier"; item: Supplier } | { kind: "purchase"; item: Purchase } | { kind: "account"; item: AccountPayable } | { kind: "fixedExpense"; item: FixedExpense };
+
+function todayInputDate() {
+  const date = todaySaoPaulo();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 
 function CollapsibleSettingsBlock({ children, defaultOpen = false, description, storageKey, title }: { children: ReactNode; defaultOpen?: boolean; description: string; storageKey: string; title: string }) {
   const [open, setOpen] = useState(() => {
@@ -228,6 +237,7 @@ export function OrquestraHubApp() {
   const [supplierList, setSupplierList] = useState<Supplier[]>([]);
   const [purchaseList, setPurchaseList] = useState<Purchase[]>([]);
   const [accountList, setAccountList] = useState<AccountPayable[]>([]);
+  const [accountReceivableList, setAccountReceivableList] = useState<AccountReceivable[]>([]);
   const [financialCategories, setFinancialCategories] = useState<FinancialCategory[]>([]);
   const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>([]);
   const [hasSessionChanges, setHasSessionChanges] = useState(false);
@@ -240,9 +250,13 @@ export function OrquestraHubApp() {
   const [paymentDateTime, setPaymentDateTime] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [paymentSaving, setPaymentSaving] = useState(false);
+  const [receivableToReceive, setReceivableToReceive] = useState<AccountReceivable | null>(null);
+  const [receivableReceiveForm, setReceivableReceiveForm] = useState<AccountReceivableReceiveForm>({ amount: "R$ 0,00", destinationAccount: "", paymentMethod: "", receivedDate: todayInputDate() });
+  const [receivableReceiveError, setReceivableReceiveError] = useState("");
+  const [receivableReceiveSaving, setReceivableReceiveSaving] = useState(false);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AccountPayable | null>(null);
-  const [formErrors, setFormErrors] = useState({ category: "", fixedExpense: "", purchase: "", store: "", supplier: "" });
+  const [formErrors, setFormErrors] = useState({ category: "", fixedExpense: "", purchase: "", receivable: "", store: "", supplier: "" });
   const [purchaseSearch, setPurchaseSearch] = useState("");
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [boletoFiles, setBoletoFiles] = useState<Array<File | null>>([]);
@@ -359,7 +373,7 @@ export function OrquestraHubApp() {
     let cancelled = false;
     async function loadFirebaseData() {
       try {
-        const [firebaseStores, firebaseSuppliers, firebaseAccounts, firebasePurchases, firebaseFixedExpenses, firebaseCategories, firebaseAuditLogs, firebaseUsers, firebaseInvites, firebaseSettings] = await Promise.all([
+        const [firebaseStores, firebaseSuppliers, firebaseAccounts, firebasePurchases, firebaseFixedExpenses, firebaseCategories, firebaseAuditLogs, firebaseUsers, firebaseInvites, firebaseSettings, firebaseReceivables] = await Promise.all([
           listStores(tenantId),
           listSuppliers(tenantId),
           listAccountsPayable(tenantId),
@@ -370,6 +384,7 @@ export function OrquestraHubApp() {
           canManage ? listTenantUsers(tenantId, companyName) : Promise.resolve([]),
           canManage ? listInvites(tenantId) : Promise.resolve([]),
           getCompanySettings(tenantId),
+          listAccountsReceivable(tenantId).catch(() => []),
         ]);
         if (cancelled) return;
         const today = todaySaoPaulo();
@@ -388,6 +403,7 @@ export function OrquestraHubApp() {
         setStoreList(firebaseStores);
         setSupplierList(firebaseSuppliers);
         setAccountList([...generatedAccounts, ...firebaseAccounts]);
+        setAccountReceivableList(firebaseReceivables);
         setPurchaseList(firebasePurchases);
         setFixedExpenses(firebaseFixedExpenses);
         setFinancialCategories(firebaseCategories);
@@ -506,7 +522,7 @@ export function OrquestraHubApp() {
     [filteredAccounts.length, filteredOpenTotal, filteredOverdueTotal, filteredPaidTotal, filteredTotal],
   );
 
-  const backupData = { accounts: accountList, auditLogs, financialCategories, fixedExpenses, purchases: purchaseList, settings: { receiptRequiredOnPayment }, stores: storeList, suppliers: supplierList };
+  const backupData = { accounts: accountList, accountsReceivable: accountReceivableList, auditLogs, financialCategories, fixedExpenses, purchases: purchaseList, settings: { receiptRequiredOnPayment }, stores: storeList, suppliers: supplierList };
 
   function downloadBackupFile() {
     const payload = JSON.stringify({ exportedAt: new Date().toISOString(), version: 1, ...backupData }, null, 2);
@@ -817,6 +833,123 @@ export function OrquestraHubApp() {
     } catch {
       setFormErrors((errors) => ({ ...errors, fixedExpense: "Não foi possível salvar a despesa fixa. Verifique sua conexão e tente novamente." }));
     }
+  }
+
+  async function addAccountReceivable(form: AccountReceivableForm) {
+    if (!user) throw new Error("Entre novamente antes de cadastrar um recebimento.");
+    if (user.id !== demoUserId && !firebaseReady) throw new Error("Banco de dados ainda não conectado. Aguarde alguns segundos e tente novamente.");
+    const installmentCount = Math.min(Math.max(Number(form.installments) || 1, 1), 60);
+    const totalCents = Math.round(parseMoney(form.amount) * 100);
+    if (totalCents <= 0) throw new Error("Informe um valor maior que R$ 0,00.");
+    const baseCents = Math.floor(totalCents / installmentCount);
+    const seriesId = crypto.randomUUID();
+    const accounts: Omit<AccountReceivable, "id">[] = Array.from({ length: installmentCount }, (_, index) => {
+      const cents = baseCents + (index < totalCents % installmentCount ? 1 : 0);
+      const amount = money.format(cents / 100);
+      const dueDate = dateInputToBR(form.installmentDueDates[index] || form.dueDate);
+      return {
+        amount,
+        categoryName: form.categoryName || undefined,
+        description: toTitleCaseBR(form.description),
+        dueDate,
+        installment: installmentCount > 1 ? `${index + 1}/${installmentCount}` : "Única",
+        installmentNumber: index + 1,
+        invoiceNumber: form.invoiceNumber || undefined,
+        issueDate: form.issueDate ? dateInputToBR(form.issueDate) : undefined,
+        notes: form.notes || undefined,
+        payerDocument: form.payerDocument || undefined,
+        payerEmail: form.payerEmail || undefined,
+        payerName: toTitleCaseBR(form.payerName),
+        payerPhone: form.payerPhone || undefined,
+        paymentMethod: form.paymentMethod || undefined,
+        recurring: form.recurring,
+        receivedAmount: "R$ 0,00",
+        remainingAmount: amount,
+        seriesId,
+        status: "A receber" as const,
+        store: form.store,
+        totalInstallments: installmentCount,
+      };
+    });
+    const persist = user.id !== demoUserId;
+    const savedIds = persist ? await createAccountsReceivable(defaultTenantId, accounts) : accounts.map(() => crypto.randomUUID());
+    setAccountReceivableList((items) => [...accounts.map((account, index) => ({ id: savedIds[index], ...account })), ...items]);
+    await recordChange(defaultTenantId, user, "criou", "conta a receber", seriesId, { details: `${form.payerName} · ${form.description} · ${installmentCount} lançamento(s)`, metadata: { module: "contas-a-receber" } });
+    setFormErrors((errors) => ({ ...errors, receivable: "" }));
+  }
+
+  async function updateAccountReceivableFromForm(account: AccountReceivable, form: AccountReceivableForm) {
+    if (!user) throw new Error("Entre novamente antes de editar o recebimento.");
+    const amount = money.format(parseMoney(form.amount));
+    const updates: Partial<AccountReceivable> = { amount, categoryName: form.categoryName || undefined, description: toTitleCaseBR(form.description), dueDate: dateInputToBR(form.dueDate), invoiceNumber: form.invoiceNumber || undefined, issueDate: form.issueDate ? dateInputToBR(form.issueDate) : undefined, notes: form.notes || undefined, payerDocument: form.payerDocument || undefined, payerEmail: form.payerEmail || undefined, payerName: toTitleCaseBR(form.payerName), payerPhone: form.payerPhone || undefined, paymentMethod: form.paymentMethod || undefined, recurring: form.recurring, remainingAmount: money.format(Math.max(parseMoney(amount) - parseMoney(account.receivedAmount || "R$ 0,00"), 0)), status: account.status === "Recebido" ? account.status : "A receber", store: form.store };
+    if (firebaseReady && user.id !== demoUserId) await updateAccountReceivable(defaultTenantId, account.id, updates);
+    setAccountReceivableList((items) => items.map((item) => item.id === account.id ? { ...item, ...updates } : item));
+    await recordChange(defaultTenantId, user, "editou", "conta a receber", account.id, { details: `${account.payerName} · Antes: ${account.amount} · Depois: ${amount}`, metadata: { module: "contas-a-receber" } });
+  }
+
+  async function removeAccountReceivable(account: AccountReceivable) {
+    if (!window.confirm(`Remover o recebimento de ${account.payerName}, no valor de ${account.amount}?`)) return;
+    if (firebaseReady && user?.id !== demoUserId) await deleteAccountReceivable(defaultTenantId, account.id);
+    setAccountReceivableList((items) => items.filter((item) => item.id !== account.id));
+    await recordChange(defaultTenantId, user, "excluiu", "conta a receber", account.id, { details: `${account.payerName} · Motivo: remoção solicitada`, metadata: { module: "contas-a-receber" } });
+  }
+
+  function requestReceiveAccount(account: AccountReceivable) {
+    const remaining = parseMoney(account.remainingAmount || account.amount);
+    setReceivableToReceive(account);
+    setReceivableReceiveForm({ amount: money.format(remaining), destinationAccount: account.destinationAccount || "", paymentMethod: account.receivedPaymentMethod || account.paymentMethod || "", receivedDate: todayInputDate() });
+    setReceivableReceiveError("");
+  }
+
+  async function confirmReceiveAccount() {
+    if (!receivableToReceive || receivableReceiveSaving) return;
+    const account = receivableToReceive;
+    const remaining = parseMoney(account.remainingAmount || account.amount);
+    const receivedNow = parseMoney(receivableReceiveForm.amount);
+    if (receivedNow <= 0 || receivedNow > remaining) {
+      setReceivableReceiveError("Informe um valor maior que zero e não superior ao saldo restante.");
+      return;
+    }
+    if (!receivableReceiveForm.receivedDate) {
+      setReceivableReceiveError("Informe a data do recebimento.");
+      return;
+    }
+    const totalReceived = parseMoney(account.receivedAmount || "R$ 0,00") + receivedNow;
+    const newRemaining = Math.max(parseMoney(account.amount) - totalReceived, 0);
+    const updates = {
+      destinationAccount: receivableReceiveForm.destinationAccount.trim() || undefined,
+      receivedAmount: money.format(totalReceived),
+      receivedAt: nowDateTimeBR(),
+      receivedDate: dateInputToBR(receivableReceiveForm.receivedDate),
+      receivedPaymentMethod: receivableReceiveForm.paymentMethod || undefined,
+      remainingAmount: money.format(newRemaining),
+      status: newRemaining === 0 ? "Recebido" as const : "Recebido parcialmente" as const,
+    };
+    setReceivableReceiveSaving(true);
+    setReceivableReceiveError("");
+    try {
+      if (firebaseReady && user?.id !== demoUserId) await markAccountReceivableAsReceived(defaultTenantId, account.id, updates);
+      setAccountReceivableList((items) => items.map((item) => item.id === account.id ? { ...item, ...updates } : item));
+      await recordChange(defaultTenantId, user, "recebeu", "conta a receber", account.id, { details: `${financialAuditDetails({ amount: account.amount, dueDate: account.dueDate, installment: account.installment, invoiceNumber: account.invoiceNumber, store: account.store, supplier: account.payerName }, `Recebido: ${money.format(receivedNow)} · Data: ${updates.receivedDate}`)}`, metadata: { module: "contas-a-receber" } });
+      setReceivableToReceive(null);
+    } catch (cause) {
+      setReceivableReceiveError(cause instanceof Error ? cause.message : "Não foi possível registrar o recebimento.");
+    } finally {
+      setReceivableReceiveSaving(false);
+    }
+  }
+
+  async function handleReceivableReceipt(account: AccountReceivable, file: File) {
+    if (user?.id === demoUserId) {
+      setAccountReceivableList((items) => items.map((item) => item.id === account.id ? { ...item, receiptName: file.name } : item));
+      return;
+    }
+    const attachment = await uploadPurchaseAttachment(defaultTenantId, account.id, "comprovantes", file);
+    const updates = { receiptName: attachment.name, receiptPath: attachment.path, receiptUrl: attachment.url };
+    if (firebaseReady && user?.id !== demoUserId) await updateAccountReceivable(defaultTenantId, account.id, updates);
+    setAccountReceivableList((items) => items.map((item) => item.id === account.id ? { ...item, ...updates } : item));
+    if (account.receiptPath && account.receiptPath !== attachment.path) await deletePurchaseAttachment(account.receiptPath);
+    await recordChange(defaultTenantId, user, "anexou", "comprovante de recebimento", account.id, { details: `${account.payerName} · Comprovante: ${attachment.name}`, metadata: { module: "contas-a-receber" } });
   }
 
   async function addSubscriptionAccount() {
@@ -1534,12 +1667,29 @@ export function OrquestraHubApp() {
           />
         </Section>
 
+        <Section description="Controle entradas, parcelas, recebimentos e baixas sem alterar Contas a pagar." id="contas-a-receber" title="Contas a receber">
+          <AccountsReceivablePanel
+            accounts={accountReceivableList}
+            canWrite={canWrite}
+            categories={financialCategories.filter((category) => category.active).map((category) => category.name)}
+            categoryError={formErrors.category}
+            error={formErrors.receivable}
+            onCreate={addAccountReceivable}
+            onCreateCategory={(name) => addFinancialCategory({ active: true, color: "#0891b2", name })}
+            onDelete={canWrite ? removeAccountReceivable : undefined}
+            onMarkReceived={canWrite ? requestReceiveAccount : undefined}
+            onReceiptSelected={canWrite ? handleReceivableReceipt : undefined}
+            onUpdate={canWrite ? updateAccountReceivableFromForm : undefined}
+            storeOptions={storeList.map((store) => store.name)}
+          />
+        </Section>
+
         <Section description="Cadastre despesas recorrentes e gere automaticamente a conta do mês com antecedência de alerta." id="despesas-fixas" title="Despesas fixas">
           <FixedExpensesPanel canWrite={canWrite} error={formErrors.fixedExpense} expenses={fixedExpenses.filter((expense) => expense.active !== false)} form={fixedExpenseForm} onChange={setFixedExpenseForm} onDelete={removeFixedExpense} onEdit={(item) => setEditTarget({ kind: "fixedExpense", item })} onSubmit={addFixedExpense} storeOptions={storeList.map((store) => store.name)} />
         </Section>
 
         <Section description="Indicadores para decisão financeira." id="relatorios" title="Relatórios">
-          <FinancialReports accounts={accountList} fixedExpenses={fixedExpenses} purchases={purchaseList} />
+          <FinancialReports accounts={accountList} fixedExpenses={fixedExpenses} purchases={purchaseList} receivables={accountReceivableList} />
         </Section>
         <Section description="Acompanhe quem lançou, editou, pagou ou alterou informações financeiras." id="auditoria" title="Auditoria e histórico financeiro">
           <div className="space-y-5">
@@ -1588,6 +1738,15 @@ export function OrquestraHubApp() {
         paidAt={paymentDateTime}
         saving={paymentSaving}
         supplier={supplierList.find((item) => item.name === paymentToConfirm?.supplier)}
+      />
+      <AccountReceivableReceiveModal
+        account={receivableToReceive}
+        error={receivableReceiveError}
+        form={receivableReceiveForm}
+        onCancel={() => { if (!receivableReceiveSaving) { setReceivableReceiveError(""); setReceivableToReceive(null); } }}
+        onChange={(changes) => setReceivableReceiveForm((current) => ({ ...current, ...changes }))}
+        onConfirm={confirmReceiveAccount}
+        saving={receivableReceiveSaving}
       />
       {editTarget ? <EditModal fields={editFields(editTarget)} onClose={() => setEditTarget(null)} onSave={saveEdit} passwordRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} reasonRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} title={`Editar ${editTarget.kind === "store" ? "loja" : editTarget.kind === "supplier" ? "fornecedor" : editTarget.kind === "purchase" ? "nota" : editTarget.kind === "fixedExpense" ? "despesa fixa" : "conta a pagar"}`} /> : null}
       {deleteTarget ? <ReasonModal description={`A exclusão será registrada no histórico financeiro. Conta: ${financialAuditDetails(deleteTarget)}`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDeleteAccountPayable} title="Motivo da exclusão" /> : null}

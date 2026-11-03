@@ -74,6 +74,11 @@ service cloud.firestore {
         allow create, update, delete: if canWrite(tenantId);
       }
 
+      match /accountsReceivable/{accountId} {
+        allow read: if belongsToTenant(tenantId);
+        allow create, update, delete: if canWrite(tenantId);
+      }
+
       match /fixedExpenses/{expenseId} {
         allow read: if belongsToTenant(tenantId);
         allow create, update, delete: if canWrite(tenantId);
