@@ -10,6 +10,8 @@ export type AppUser = {
   authProvider?: "google" | "password";
   planId?: "inicial" | "medio" | "premium";
   nextBillingDate?: string;
+  /** Link de pagamento da mensalidade gerado pelo Portal Orquestra.cs (Asaas). */
+  portalPaymentUrl?: string;
   subscriptionStatus?: "trial" | "ativo" | "pausado" | "vencido" | "bloqueado" | "cancelado";
   photoUrl?: string;
   needsOnboarding?: boolean;

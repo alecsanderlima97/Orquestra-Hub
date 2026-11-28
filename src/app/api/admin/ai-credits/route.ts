@@ -4,7 +4,7 @@ import { firebaseAdmin } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
 
-const platformAdminEmail = "orquestracs@gmail.com";
+import { isPlatformAdminEmail } from "@/lib/platformAdmins";
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Não foi possível adicionar os créditos IA.";
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
 
   try {
     const decoded = await admin.auth.verifyIdToken(token);
-    if (decoded.email?.trim().toLowerCase() !== platformAdminEmail) {
+    if (!isPlatformAdminEmail(decoded.email, decoded.email_verified === true)) {
       return NextResponse.json({ error: "Apenas o Admin Orquestra.cs pode ajustar créditos." }, { status: 403 });
     }
 

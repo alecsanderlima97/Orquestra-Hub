@@ -157,24 +157,14 @@ function daysUntilInputDate(date: string) {
   return Math.round((dueTime - todaySaoPaulo().getTime()) / 86_400_000);
 }
 
-function businessDaysAfterInputDate(date: string) {
-  if (!date) return 0;
-  const due = parseDateBR(dateInputToBR(date));
-  const today = todaySaoPaulo();
-  if (due.getTime() >= today.getTime()) return 0;
-  let count = 0;
-  const current = new Date(due);
-  current.setDate(current.getDate() + 1);
-  while (current.getTime() <= today.getTime()) {
-    const day = current.getDay();
-    if (day !== 0 && day !== 6) count += 1;
-    current.setDate(current.getDate() + 1);
-  }
-  return count;
+/** Dias corridos de atraso, padrão de todos os sistemas Orquestra.cs. */
+function daysLateInputDate(date: string) {
+  const days = daysUntilInputDate(date);
+  return days !== null && days < 0 ? -days : 0;
 }
 
 function isBlockedByBillingDate(user: AppUser) {
-  return businessDaysAfterInputDate(user.nextBillingDate || "") > normalizeSubscriptionGraceDays(user.graceDays);
+  return daysLateInputDate(user.nextBillingDate || "") > normalizeSubscriptionGraceDays(user.graceDays);
 }
 
 function fixedExpenseAccountForMonth(expense: FixedExpense, referenceDate = todaySaoPaulo()): Omit<AccountPayable, "id"> {
@@ -219,10 +209,15 @@ function SubscriptionBlocked({ user }: { user: AppUser }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
       <section className="w-full max-w-lg rounded-lg border border-amber-200 bg-white p-7 text-center shadow-xl">
-        <h1 className="text-2xl font-bold text-slate-950">Acesso pendente</h1>
-        <p className="mt-3 text-slate-600">Sua assinatura está com status <strong>{status}</strong>. Regularize para continuar usando o sistema.</p>
-        {canManageUsers(user.role) ? <div className="mt-5 text-left"><SubscriptionPaymentPanel amount={plan.price} nextBillingDate={user.nextBillingDate || ""} onPaid={() => window.location.reload()} planLabel={plan.label} tenantId={user.tenantId} /></div> : null}
-        <a className="mt-5 inline-flex h-11 items-center justify-center rounded-md bg-slate-950 px-5 text-sm font-semibold text-white" href={`https://wa.me/${salesWhatsapp}?text=${encodeURIComponent(message)}`} target="_blank">Regularizar pelo WhatsApp</a>
+        <h1 className="text-2xl font-bold text-slate-950">Acesso temporariamente bloqueado</h1>
+        <p className="mt-3 text-slate-600">A mensalidade do Orquestra Hub está em atraso (status <strong>{status}</strong>). Seus dados estão preservados. Assim que o pagamento for confirmado, o acesso é liberado automaticamente.</p>
+        {user.portalPaymentUrl ? (
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            <a className="inline-flex h-11 items-center justify-center rounded-md bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800" href={user.portalPaymentUrl} rel="noopener noreferrer" target="_blank">Pagar agora (Pix, boleto ou cartão)</a>
+            <button className="inline-flex h-11 items-center justify-center rounded-md border border-slate-200 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => window.location.reload()} type="button">Já paguei, verificar</button>
+          </div>
+        ) : canManageUsers(user.role) ? <div className="mt-5 text-left"><SubscriptionPaymentPanel amount={plan.price} nextBillingDate={user.nextBillingDate || ""} onPaid={() => window.location.reload()} planLabel={plan.label} tenantId={user.tenantId} /></div> : null}
+        <a className="mt-5 inline-flex h-11 items-center justify-center rounded-md border border-slate-200 px-5 text-sm font-semibold text-slate-700" href={`https://wa.me/${salesWhatsapp}?text=${encodeURIComponent(message)}`} rel="noopener noreferrer" target="_blank">Falar com a Orquestra.cs</a>
       </section>
     </main>
   );
@@ -1436,12 +1431,13 @@ export function OrquestraHubApp() {
   const subscriptionPromptKey = user.tenantId && user.nextBillingDate ? `orquestra-subscription-prompt-${user.tenantId}-${user.nextBillingDate}` : "";
   const subscriptionPromptIgnored = Boolean(subscriptionPromptKey) && (subscriptionPromptDismissedKey === subscriptionPromptKey || (typeof window !== "undefined" && window.localStorage.getItem(subscriptionPromptKey) === "ignored"));
   const hasSubscriptionAccount = accountList.some((account) => account.supplier === "Orquestra.cs" && (account.referenceMonth === `assinatura-${subscriptionReference}` || account.referenceMonth === subscriptionReference));
-  const subscriptionBusinessDaysLate = businessDaysAfterInputDate(user.nextBillingDate || "");
-  const showSubscriptionPrompt = canWrite && user.nextBillingDate && subscriptionDays !== null && subscriptionDays <= 5 && subscriptionBusinessDaysLate <= subscriptionGraceDays && !subscriptionPromptIgnored && !hasSubscriptionAccount;
+  const subscriptionDaysLate = daysLateInputDate(user.nextBillingDate || "");
+  // Vencida não pode ser ignorada: o aviso fica até o pagamento ser confirmado.
+  const showSubscriptionPrompt = canWrite && user.nextBillingDate && subscriptionDays !== null && subscriptionDays <= 5 && subscriptionDaysLate <= subscriptionGraceDays && (subscriptionDaysLate > 0 || (!subscriptionPromptIgnored && !hasSubscriptionAccount));
   const subscriptionPromptTitle = subscriptionDays === null
     ? "Assinatura Orquestra.cs"
     : subscriptionDays < 0
-      ? `Assinatura Orquestra.cs vencida ha ${subscriptionBusinessDaysLate} dia(s) uteis`
+      ? `Assinatura Orquestra.cs vencida há ${subscriptionDaysLate} dia(s). O acesso será bloqueado em ${subscriptionGraceDays - subscriptionDaysLate + 1} dia(s) sem o pagamento.`
       : `Assinatura Orquestra.cs vence ${subscriptionDays === 0 ? "hoje" : `em ${subscriptionDays} dia(s)`}`;
 
   return (
@@ -1519,7 +1515,9 @@ export function OrquestraHubApp() {
                   <p className="mt-1 text-slate-600">{plan.label} · {plan.price} · vencimento {dateInputToBR(user.nextBillingDate || "")}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button className="rounded-md bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800" onClick={() => setSubscriptionPixOpen((current) => !current)} type="button">{subscriptionPixOpen ? "Ocultar PIX" : "Pagar com PIX"}</button>
+                  {user.portalPaymentUrl
+                    ? <a className="rounded-md bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800" href={user.portalPaymentUrl} rel="noopener noreferrer" target="_blank">Pagar agora</a>
+                    : <button className="rounded-md bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800" onClick={() => setSubscriptionPixOpen((current) => !current)} type="button">{subscriptionPixOpen ? "Ocultar PIX" : "Pagar com PIX"}</button>}
                   <button className="rounded-md bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800" onClick={addSubscriptionAccount} type="button">Adicionar em contas a pagar</button>
                   <button className="rounded-md border border-cyan-300 bg-white px-3 py-2 text-xs font-semibold text-cyan-800 hover:bg-cyan-100" onClick={addSubscriptionFixedExpense} type="button">Adicionar como despesa fixa</button>
                   <button className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100" onClick={ignoreSubscriptionPrompt} type="button">Ignorar este mês</button>

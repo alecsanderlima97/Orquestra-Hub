@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAiCreditPackage } from "@/features/ai/aiCreditPackages";
 import { currentRenewalMonth, getPlanRules } from "@/features/plans/planRules";
+import { portalPaymentUrlValue } from "@/lib/billing/portalPayment";
 import { firebaseAdmin } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
@@ -93,6 +94,7 @@ export async function POST(request: Request) {
       const startDate = contractDate(contract.startDate);
       const paymentMethod = safeText(contract.paymentMethod, 40);
       const subscriptionStatus = safeText(contract.subscriptionStatus, 30).toLowerCase();
+      const paymentUrl = portalPaymentUrlValue(contract.paymentUrl);
       if (monthlyFeeValue !== null && (!Number.isFinite(monthlyFeeValue) || monthlyFeeValue < 0)) return NextResponse.json({ error: "Mensalidade inválida." }, { status: 400 });
       if (billingDayValue !== null && (!Number.isInteger(billingDayValue) || billingDayValue < 1 || billingDayValue > 31)) return NextResponse.json({ error: "Dia de vencimento inválido." }, { status: 400 });
       if (graceDaysValue !== null && (!Number.isInteger(graceDaysValue) || graceDaysValue < 0 || graceDaysValue > 60)) return NextResponse.json({ error: "Tolerância inválida." }, { status: 400 });
@@ -119,6 +121,7 @@ export async function POST(request: Request) {
         if (renewalDate) updates.nextBillingDate = renewalDate;
         if (paymentMethod) updates.paymentMethod = paymentMethod;
         if (subscriptionStatus) updates.subscriptionStatus = subscriptionStatus;
+        if (paymentUrl) updates.portalPaymentUrl = paymentUrl;
         transaction.update(tenantRef, updates);
         const now = new Date().toISOString();
         transaction.create(commandRef, {

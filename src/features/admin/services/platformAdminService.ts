@@ -6,7 +6,8 @@ import type { PlanId } from "@/features/plans/planRules";
 import { auth, db, firebaseReady } from "@/lib/firebase/config";
 import { tenantCollectionPath, tenantPath } from "@/lib/firebase/paths";
 
-export const platformAdminEmails = new Set(["orquestracs@gmail.com"]);
+export { PLATFORM_ADMIN_EMAILS as platformAdminEmails } from "@/lib/platformAdmins";
+import { PLATFORM_ADMIN_EMAILS as platformAdminEmails } from "@/lib/platformAdmins";
 
 export type SubscriptionStatus = NonNullable<AppUser["subscriptionStatus"]>;
 
