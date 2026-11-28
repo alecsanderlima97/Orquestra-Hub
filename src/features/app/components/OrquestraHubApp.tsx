@@ -30,7 +30,6 @@ import type { AccountPayable } from "@/features/accounts-payable/types/accountPa
 import { PlatformAdminPanel } from "@/features/admin/components/PlatformAdminPanel";
 import { isPlatformAdmin } from "@/features/admin/services/platformAdminService";
 import { FinancialAssistant } from "@/features/ai/components/FinancialAssistant";
-import { SubscriptionPaymentPanel } from "@/features/billing/components/SubscriptionPaymentPanel";
 import { LoginScreen } from "@/features/auth/components/LoginScreen";
 import { completeGoogleOnboarding, listenAuth, listUserCompanies, logoutUser, touchTenantPresence, verifyCurrentPassword } from "@/features/auth/services/authService";
 import type { AppUser } from "@/features/auth/types/authTypes";
@@ -202,21 +201,21 @@ function financialAuditDetails(account: Pick<AccountPayable, "amount" | "dueDate
   ].filter(Boolean).join(" · ");
 }
 
+/** Central do cliente no Portal: cobrança pelo Asaas quando o link direto ainda não chegou. */
+const PORTAL_CLIENT_URL = "https://portal.orquestracs.com/portal";
+
 function SubscriptionBlocked({ user }: { user: AppUser }) {
   const status = user.subscriptionStatus || "ativo";
   const message = `Olá, preciso regularizar a assinatura do Orquestra Hub. Empresa: ${user.companyName}. Status: ${status}.`;
-  const plan = getPlanRules(user.planId);
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
       <section className="w-full max-w-lg rounded-lg border border-amber-200 bg-white p-7 text-center shadow-xl">
         <h1 className="text-2xl font-bold text-slate-950">Acesso temporariamente bloqueado</h1>
         <p className="mt-3 text-slate-600">A mensalidade do Orquestra Hub está em atraso (status <strong>{status}</strong>). Seus dados estão preservados. Assim que o pagamento for confirmado, o acesso é liberado automaticamente.</p>
-        {user.portalPaymentUrl ? (
-          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
-            <a className="inline-flex h-11 items-center justify-center rounded-md bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800" href={user.portalPaymentUrl} rel="noopener noreferrer" target="_blank">Pagar agora (Pix, boleto ou cartão)</a>
-            <button className="inline-flex h-11 items-center justify-center rounded-md border border-slate-200 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => window.location.reload()} type="button">Já paguei, verificar</button>
-          </div>
-        ) : canManageUsers(user.role) ? <div className="mt-5 text-left"><SubscriptionPaymentPanel amount={plan.price} nextBillingDate={user.nextBillingDate || ""} onPaid={() => window.location.reload()} planLabel={plan.label} tenantId={user.tenantId} /></div> : null}
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+          <a className="inline-flex h-11 items-center justify-center rounded-md bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800" href={user.portalPaymentUrl || PORTAL_CLIENT_URL} rel="noopener noreferrer" target="_blank">Pagar agora (Pix, boleto ou cartão)</a>
+          <button className="inline-flex h-11 items-center justify-center rounded-md border border-slate-200 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => window.location.reload()} type="button">Já paguei, verificar</button>
+        </div>
         <a className="mt-5 inline-flex h-11 items-center justify-center rounded-md border border-slate-200 px-5 text-sm font-semibold text-slate-700" href={`https://wa.me/${salesWhatsapp}?text=${encodeURIComponent(message)}`} rel="noopener noreferrer" target="_blank">Falar com a Orquestra.cs</a>
       </section>
     </main>
@@ -278,7 +277,6 @@ export function OrquestraHubApp() {
   const [showAllStoreSummary, setShowAllStoreSummary] = useState(false);
   const [showSupplierForm, setShowSupplierForm] = useState(false);
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
-  const [subscriptionPixOpen, setSubscriptionPixOpen] = useState(false);
   const [subscriptionPromptDismissedKey, setSubscriptionPromptDismissedKey] = useState("");
   const [newPurchaseCategoryName, setNewPurchaseCategoryName] = useState("");
   const [purchaseForm, setPurchaseForm] = useState<PurchaseFormState>({
@@ -1515,15 +1513,12 @@ export function OrquestraHubApp() {
                   <p className="mt-1 text-slate-600">{plan.label} · {plan.price} · vencimento {dateInputToBR(user.nextBillingDate || "")}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {user.portalPaymentUrl
-                    ? <a className="rounded-md bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800" href={user.portalPaymentUrl} rel="noopener noreferrer" target="_blank">Pagar agora</a>
-                    : <button className="rounded-md bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800" onClick={() => setSubscriptionPixOpen((current) => !current)} type="button">{subscriptionPixOpen ? "Ocultar PIX" : "Pagar com PIX"}</button>}
+                  <a className="rounded-md bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800" href={user.portalPaymentUrl || PORTAL_CLIENT_URL} rel="noopener noreferrer" target="_blank">Pagar agora</a>
                   <button className="rounded-md bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800" onClick={addSubscriptionAccount} type="button">Adicionar em contas a pagar</button>
                   <button className="rounded-md border border-cyan-300 bg-white px-3 py-2 text-xs font-semibold text-cyan-800 hover:bg-cyan-100" onClick={addSubscriptionFixedExpense} type="button">Adicionar como despesa fixa</button>
                   <button className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100" onClick={ignoreSubscriptionPrompt} type="button">Ignorar este mês</button>
                 </div>
               </div>
-              {subscriptionPixOpen ? <div className="mt-4"><SubscriptionPaymentPanel amount={plan.price} nextBillingDate={dateInputToBR(user.nextBillingDate || "")} onPaid={() => window.location.reload()} planLabel={plan.label} tenantId={user.tenantId} /></div> : null}
             </div>
           ) : null}
           <FinancialAlertsPanel alerts={financialAlerts} onWhatsApp={sendAlertWhatsApp} storageKey={`dashboard-financial-alerts-${user.id}-open`} />
