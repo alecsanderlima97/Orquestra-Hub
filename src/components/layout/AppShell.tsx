@@ -65,37 +65,33 @@ export function AppShell({
   const [activeSection, setActiveSection] = useState(visibleNavigation[0].id);
 
   useEffect(() => {
-    function updateFromScroll() {
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24) {
-        setActiveSection(visibleNavigation.at(-1)?.id || "configuracoes");
-        return;
-      }
-      const current = visibleNavigation.map((item) => document.getElementById(item.id)).filter(Boolean).filter((section) => section!.getBoundingClientRect().top <= window.innerHeight * 0.38).at(-1);
-      if (current?.id) setActiveSection(current.id);
+    // Abas travadas: exibe somente o módulo selecionado, sem rolagem contínua entre eles.
+    function syncFromHash() {
+      const hashId = decodeURIComponent(window.location.hash.slice(1));
+      if (!visibleNavigation.some((item) => item.id === hashId)) return;
+      setActiveSection(hashId);
+      window.requestAnimationFrame(() => window.scrollTo({ top: 0 }));
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (visible?.target.id) setActiveSection(visible.target.id);
-      },
-      { rootMargin: "-20% 0px -55% 0px", threshold: [0.15, 0.35, 0.6] },
-    );
-
-    visibleNavigation.forEach((item) => {
-      const section = document.getElementById(item.id);
-      if (section) observer.observe(section);
-    });
-    window.addEventListener("scroll", updateFromScroll, { passive: true });
-    updateFromScroll();
-
-    return () => { observer.disconnect(); window.removeEventListener("scroll", updateFromScroll); };
+    syncFromHash();
+    window.addEventListener("hashchange", syncFromHash);
+    return () => window.removeEventListener("hashchange", syncFromHash);
   }, [visibleNavigation]);
+
+  function openSection(id: string) {
+    setActiveSection(id);
+    if (window.location.hash !== `#${id}`) window.history.pushState(null, "", `#${id}`);
+    window.scrollTo({ top: 0 });
+  }
+
+  const hiddenSectionsCss = visibleNavigation
+    .filter((item) => item.id !== activeSection)
+    .map((item) => `#${item.id}`)
+    .join(",");
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-950">
       <PrivacyProvider>
+      {hiddenSectionsCss ? <style>{`${hiddenSectionsCss}{display:none!important}`}</style> : null}
       <aside className="app-sidebar fixed inset-y-0 left-0 hidden w-64 overflow-y-auto px-4 py-6 pb-28 lg:block">
         <OrquestraBrand tone="dark" />
         <nav className="mt-8 space-y-1">
@@ -110,6 +106,7 @@ export function AppShell({
                 }`}
                 href={`#${id}`}
                 key={id}
+                onClick={(event) => { event.preventDefault(); openSection(id); }}
                 title={description}
               >
                 <span className={`absolute left-0 top-2 h-6 w-1 rounded-r-full ${isActive ? "bg-cyan-200" : "bg-transparent"}`} />
@@ -177,9 +174,7 @@ export function AppShell({
               className="mt-2 h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800"
               id="mobile-section-navigation"
               onChange={(event) => {
-                const nextId = event.target.value;
-                setActiveSection(nextId);
-                document.getElementById(nextId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                openSection(event.target.value);
               }}
               value={activeSection}
             >

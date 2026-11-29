@@ -1,6 +1,7 @@
 import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { db, firebaseReady } from "@/lib/firebase/config";
 import { formatFirebaseDateTime } from "@/lib/formatters/br";
+import { withoutUndefinedFields } from "@/lib/firebase/firestoreData";
 import { tenantCollectionPath } from "@/lib/firebase/paths";
 import type { AccountPayable } from "../types/accountPayableTypes";
 
@@ -39,7 +40,7 @@ export async function markAccountAsPaid(tenantId: string, accountId: string) {
 
 export async function updateAccountPayable(tenantId: string, accountId: string, account: Partial<AccountPayable>) {
   if (!firebaseReady || !db) throw new Error("Firebase não está pronto para atualizar a conta.");
-  await updateDoc(doc(db, tenantCollectionPath(tenantId, collectionName), accountId), { ...account, updatedAt: serverTimestamp() });
+  await updateDoc(doc(db, tenantCollectionPath(tenantId, collectionName), accountId), { ...withoutUndefinedFields(account), updatedAt: serverTimestamp() });
 }
 
 export async function deleteAccountPayable(tenantId: string, accountId: string) {
