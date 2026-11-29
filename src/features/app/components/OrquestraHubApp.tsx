@@ -501,10 +501,13 @@ export function OrquestraHubApp() {
       return statusMatch && storeMatch && supplierMatch && monthMatch;
     })
     .toSorted((a, b) => compareDateBR(a.dueDate, b.dueDate));
-  const filteredOpenTotal = filteredAccounts.filter((item) => item.status === "Aberto").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredPaidTotal = filteredAccounts.filter((item) => item.status === "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredOverdueTotal = filteredAccounts.filter((item) => item.status === "Atrasado").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredTotal = filteredAccounts.reduce((total, item) => total + parseMoney(item.amount), 0);
+  // Totais e exportação usam só contas reais: as previstas (despesas fixas futuras) não somam para não duplicar.
+  const realFilteredAccounts = filteredAccounts.filter((item) => !item.projected);
+  const projectedFilteredTotal = filteredAccounts.filter((item) => item.projected).reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredOpenTotal = realFilteredAccounts.filter((item) => item.status === "Aberto").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredPaidTotal = realFilteredAccounts.filter((item) => item.status === "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredOverdueTotal = realFilteredAccounts.filter((item) => item.status === "Atrasado").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredTotal = realFilteredAccounts.reduce((total, item) => total + parseMoney(item.amount), 0);
   const filteredSuppliers = supplierList.filter((supplier) => {
     const search = supplierSearch.toLocaleLowerCase("pt-BR").trim();
     if (!search) return true;
@@ -530,12 +533,12 @@ export function OrquestraHubApp() {
   );
   const accountSummary = useMemo<AccountsPayableSummaryItem[]>(
     () => [
-      { helper: "Resultado da busca atual", label: "Total filtrado", value: money.format(filteredTotal) },
-      { helper: `${filteredAccounts.length} boleto(s)`, label: "Quantidade", value: String(filteredAccounts.length) },
+      { helper: projectedFilteredTotal > 0 ? `Contas lançadas · fixas previstas à parte: ${money.format(projectedFilteredTotal)}` : "Resultado da busca atual", label: "Total filtrado", value: money.format(filteredTotal) },
+      { helper: `${realFilteredAccounts.length} boleto(s)`, label: "Quantidade", value: String(realFilteredAccounts.length) },
       { helper: "Ainda pendente", label: "Em aberto", value: money.format(filteredOpenTotal) },
       { helper: `Pago: ${money.format(filteredPaidTotal)}`, label: "Atrasado", value: money.format(filteredOverdueTotal) },
     ],
-    [filteredAccounts.length, filteredOpenTotal, filteredOverdueTotal, filteredPaidTotal, filteredTotal],
+    [realFilteredAccounts.length, filteredOpenTotal, filteredOverdueTotal, filteredPaidTotal, filteredTotal, projectedFilteredTotal],
   );
 
   const backupData = { accounts: accountList, accountsReceivable: accountReceivableList, auditLogs, financialCategories, fixedExpenses, purchases: purchaseList, settings: { receiptRequiredOnPayment }, stores: storeList, suppliers: supplierList };
@@ -1411,7 +1414,7 @@ export function OrquestraHubApp() {
 
   function exportFilteredAccounts() {
     const header = ["Fornecedor", "Categoria", "Loja", "Parcela", "Vencimento", "Valor", "Status", "Pago em", "Comprovante"];
-    const rows = filteredAccounts.map((account) => [
+    const rows = realFilteredAccounts.map((account) => [
       account.supplier,
       account.categoryName || "",
       account.store,

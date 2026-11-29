@@ -97,7 +97,7 @@ export function AccountsPayableTable({
             <article className={`px-3 py-2.5 ${rowStyle(account)}`} key={account.id}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="truncate text-sm font-semibold text-slate-950">{account.supplier}</h3>
+                  <h3 className="truncate text-sm font-semibold text-slate-950">{account.supplier}{account.fixedExpenseId ? <span className="ml-1.5 inline-block rounded border border-cyan-200 bg-cyan-50 px-1.5 py-px align-middle text-[10px] font-semibold text-cyan-800" title="Conta gerada por despesa fixa">Fixa</span> : null}</h3>
                   <p className="mt-0.5 truncate text-xs text-slate-500">{account.dueDate}{label ? <span className="font-semibold text-rose-700"> · {label}</span> : null} · {account.installment}{account.store ? ` · ${account.store}` : ""}{account.invoiceNumber ? ` · ${account.invoiceNumber}` : ""}</p>
                 </div>
                 <div className="shrink-0 text-right">
@@ -146,7 +146,7 @@ export function AccountsPayableTable({
               return (
                 <tr className={rowStyle(account)} key={account.id}>
                   <td className="px-3 py-4 font-medium text-slate-950">{account.invoiceNumber || "Sem nota"}</td>
-                  <td className="px-3 py-4 font-medium text-slate-950">{account.supplier}</td>
+                  <td className="px-3 py-4 font-medium text-slate-950">{account.supplier}{account.fixedExpenseId ? <span className="ml-1.5 inline-block rounded border border-cyan-200 bg-cyan-50 px-1.5 py-px align-middle text-[10px] font-semibold text-cyan-800" title="Conta gerada por despesa fixa">Fixa</span> : null}</td>
                   <td className="px-3 py-4 text-slate-700">
                     {account.categoryName ? <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: account.categoryColor || "#0891b2" }} /><span className="truncate">{account.categoryName}</span></span> : <span className="text-xs text-slate-400">Sem categoria</span>}
                   </td>

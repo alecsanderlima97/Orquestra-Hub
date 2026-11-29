@@ -6,7 +6,13 @@ import type { AccountPayable } from "../types/accountPayableTypes";
  * São só visualização: não ficam salvas e somem quando a conta real do mês é gerada.
  */
 export function projectFixedExpenseAccounts(expenses: FixedExpense[], existing: AccountPayable[], today: Date, months = 12): AccountPayable[] {
-  const existingKeys = new Set(existing.filter((item) => item.fixedExpenseId && item.referenceMonth).map((item) => `${item.fixedExpenseId}:${item.referenceMonth}`));
+  // Evita duplicar: considera já lançada a conta da mesma despesa fixa pelo mês de referência OU pelo mês do vencimento.
+  const existingKeys = new Set<string>();
+  existing.filter((item) => item.fixedExpenseId).forEach((item) => {
+    if (item.referenceMonth) existingKeys.add(`${item.fixedExpenseId}:${item.referenceMonth}`);
+    const [, dueMonth, dueYear] = (item.dueDate || "").split("/");
+    if (dueMonth && dueYear) existingKeys.add(`${item.fixedExpenseId}:${dueYear}-${dueMonth.padStart(2, "0")}`);
+  });
   const projected: AccountPayable[] = [];
   for (let offset = 1; offset <= months; offset += 1) {
     const year = today.getFullYear() + Math.floor((today.getMonth() + offset) / 12);

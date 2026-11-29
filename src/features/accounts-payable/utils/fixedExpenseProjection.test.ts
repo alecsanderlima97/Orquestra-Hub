@@ -12,6 +12,12 @@ describe("projectFixedExpenseAccounts", () => {
     expect(result.every((item) => item.projected)).toBe(true);
   });
 
+  it("não duplica conta já lançada sem mês de referência (pelo vencimento)", () => {
+    const existing = [{ dueDate: "31/01/2027", fixedExpenseId: "aluguel", id: "antiga" }] as never[];
+    const result = projectFixedExpenseAccounts([expense], existing, new Date(2026, 11, 15), 2);
+    expect(result.map((item) => item.dueDate)).toEqual(["28/02/2027"]);
+  });
+
   it("ignora despesas inativas", () => {
     expect(projectFixedExpenseAccounts([{ ...expense, active: false }], [], new Date(2026, 10, 1), 2)).toEqual([]);
   });
