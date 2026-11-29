@@ -60,7 +60,7 @@ export function AccountsPayableFilters({
   supplierOptions: string[];
 }) {
   return (
-    <div className="mb-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2 xl:grid-cols-4">
+    <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-sm sm:gap-4 sm:p-5 xl:grid-cols-4">
       <SelectField
         label="Mês"
         onChange={(month) => onChange({ ...filters, month })}

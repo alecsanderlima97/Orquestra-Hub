@@ -83,37 +83,33 @@ export function AccountsPayableTable({
 
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className={`space-y-3 p-3 lg:hidden ${showAll && orderedAccounts.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
+      <div className={`divide-y divide-slate-100 lg:hidden ${showAll && orderedAccounts.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
         {orderedAccounts.length ? visibleAccounts.map((account) => {
           const label = dueLabel(account);
           const charges = lateCharge(account);
           const days = overdueDays(account);
           return (
-            <article className={`rounded-lg border border-slate-200 p-4 ${rowStyle(account)}`} key={account.id}>
+            <article className={`px-3 py-2.5 ${rowStyle(account)}`} key={account.id}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cyan-700">Nota {account.invoiceNumber || "Sem nota"}</p>
-                  <h3 className="mt-1 break-words font-semibold text-slate-950">{account.supplier}</h3>
+                  <h3 className="truncate text-sm font-semibold text-slate-950">{account.supplier}</h3>
+                  <p className="mt-0.5 truncate text-xs text-slate-500">{account.dueDate}{label ? <span className="font-semibold text-rose-700"> · {label}</span> : null} · {account.installment}{account.store ? ` · ${account.store}` : ""}{account.invoiceNumber ? ` · ${account.invoiceNumber}` : ""}</p>
                 </div>
-                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusStyles[account.status]}`}>{account.status}</span>
+                <div className="shrink-0 text-right">
+                  <p className="text-sm font-semibold text-slate-950">{account.amount}</p>
+                  <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusStyles[account.status]}`}>{account.status}</span>
+                </div>
               </div>
-              <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                <div><dt className="text-xs text-slate-500">Vencimento</dt><dd className="mt-1 text-slate-700">{account.dueDate}</dd>{label ? <dd className="mt-1 text-xs font-semibold text-rose-700">{label}</dd> : null}</div>
-                <div><dt className="text-xs text-slate-500">Valor</dt><dd className="mt-1 font-semibold text-slate-950">{account.amount}</dd>{charges > 0 ? <dd className="mt-1 text-xs font-semibold text-rose-700">Com atraso: {brCurrencyFormatter.format(parseBRL(account.amount) + charges)}</dd> : null}</div>
-                <div><dt className="text-xs text-slate-500">Loja</dt><dd className="mt-1 break-words text-slate-700">{account.store}</dd></div>
-                <div><dt className="text-xs text-slate-500">Parcela</dt><dd className="mt-1 text-slate-700">{account.installment}</dd></div>
-                <div><dt className="text-xs text-slate-500">Categoria</dt><dd className="mt-1 break-words text-slate-700">{account.categoryName || "Sem categoria"}</dd></div>
-                <div><dt className="text-xs text-slate-500">Juros/mora</dt><dd className="mt-1 text-slate-700">{charges > 0 ? brCurrencyFormatter.format(charges) : "R$ 0,00"}</dd>{days && account.protestAfterDays ? <dd className="mt-1 text-xs text-slate-500">Protesto após {account.protestAfterDays} dia(s)</dd> : null}</div>
-              </dl>
-              {account.paidAt ? <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">Pago em {formatFirebaseDateTime(account.paidAt)}</p> : null}
-              <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                <button aria-label="Editar conta" className="rounded-md border border-slate-200 bg-white p-2 text-slate-700 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(account)} title="Editar esta conta a pagar" type="button"><Pencil size={16} /></button>
-                <button aria-label="Excluir lançamento" className="rounded-md border border-slate-200 bg-white p-2 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(account)} title="Excluir somente este lançamento de conta a pagar" type="button"><Trash2 size={16} /></button>
-                {account.status === "Pago" && onUndoPaid ? <button aria-label="Desfazer baixa" className="rounded-md border border-slate-200 bg-white p-2 text-amber-700 hover:bg-amber-50" onClick={() => onUndoPaid(account)} title="Desfazer a baixa (pagamento registrado por engano)" type="button"><RotateCcw size={16} /></button> : <button aria-label="Dar baixa" className="rounded-md border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50" disabled={account.status === "Pago" || !onMarkPaid} onClick={() => onMarkPaid?.(account.id)} title={!onMarkPaid ? "Seu perfil não tem permissão para registrar a baixa." : receiptRequiredOnPayment && !account.receiptName && !account.receiptPath ? "Anexe o comprovante antes de registrar a baixa." : "Confirmar que este boleto foi pago e registrar a baixa."} type="button"><CheckCircle2 size={16} /></button>}
-                <button aria-label="Enviar pelo WhatsApp" className="rounded-md border border-slate-200 bg-white p-2 text-emerald-700 hover:bg-emerald-50" onClick={() => onWhatsApp?.(account)} title="Abrir alerta ou confirmação no WhatsApp" type="button"><MessageCircle size={16} /></button>
-                <label aria-label="Anexar comprovante" className="cursor-pointer rounded-md border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-100" title="Anexar o comprovante de pagamento desta conta."><Paperclip size={16} /><input className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) onReceiptSelected?.(account.id, file); event.target.value = ""; }} type="file" /></label>
-                {account.receiptUrl ? <a className="rounded-md border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700" href={account.receiptUrl} rel="noreferrer" target="_blank">Comprovante</a> : account.receiptName ? <span className="rounded-md border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">Comprovante</span> : null}
-                {account.boletoAttachment?.url ? <a className="rounded-md border border-cyan-100 bg-cyan-50 px-3 py-2 text-xs font-semibold text-cyan-700" href={account.boletoAttachment.url} rel="noreferrer" target="_blank">Boleto {account.installment}</a> : null}
+              {charges > 0 ? <p className="mt-1 text-[11px] font-semibold text-rose-700">Juros/mora {brCurrencyFormatter.format(charges)} · Total {brCurrencyFormatter.format(parseBRL(account.amount) + charges)}{days && account.protestAfterDays ? ` · Protesto após ${account.protestAfterDays} dia(s)` : ""}</p> : null}
+              {account.paidAt ? <p className="mt-1 text-[11px] text-slate-500">Pago em {formatFirebaseDateTime(account.paidAt)}</p> : null}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <button aria-label="Editar conta" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(account)} title="Editar esta conta a pagar" type="button"><Pencil size={15} /></button>
+                <button aria-label="Excluir lançamento" className="rounded-md border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(account)} title="Excluir somente este lançamento de conta a pagar" type="button"><Trash2 size={15} /></button>
+                {account.status === "Pago" && onUndoPaid ? <button aria-label="Desfazer baixa" className="rounded-md border border-slate-200 bg-white p-1.5 text-amber-700 hover:bg-amber-50" onClick={() => onUndoPaid(account)} title="Desfazer a baixa (pagamento registrado por engano)" type="button"><RotateCcw size={15} /></button> : <button aria-label="Dar baixa" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50" disabled={account.status === "Pago" || !onMarkPaid} onClick={() => onMarkPaid?.(account.id)} title={!onMarkPaid ? "Seu perfil não tem permissão para registrar a baixa." : receiptRequiredOnPayment && !account.receiptName && !account.receiptPath ? "Anexe o comprovante antes de registrar a baixa." : "Confirmar que este boleto foi pago e registrar a baixa."} type="button"><CheckCircle2 size={15} /></button>}
+                <button aria-label="Enviar pelo WhatsApp" className="rounded-md border border-slate-200 bg-white p-1.5 text-emerald-700 hover:bg-emerald-50" onClick={() => onWhatsApp?.(account)} title="Abrir alerta ou confirmação no WhatsApp" type="button"><MessageCircle size={15} /></button>
+                <label aria-label="Anexar comprovante" className="cursor-pointer rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100" title="Anexar o comprovante de pagamento desta conta."><Paperclip size={15} /><input className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) onReceiptSelected?.(account.id, file); event.target.value = ""; }} type="file" /></label>
+                {account.receiptUrl ? <a className="rounded-md border border-emerald-100 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700" href={account.receiptUrl} rel="noreferrer" target="_blank">Comprovante</a> : account.receiptName ? <span className="rounded-md border border-emerald-100 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">Comprovante</span> : null}
+                {account.boletoAttachment?.url ? <a className="rounded-md border border-cyan-100 bg-cyan-50 px-2 py-1 text-[11px] font-semibold text-cyan-700" href={account.boletoAttachment.url} rel="noreferrer" target="_blank">Boleto {account.installment}</a> : null}
               </div>
             </article>
           );
