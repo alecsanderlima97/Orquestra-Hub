@@ -27,7 +27,7 @@ import { AccountReceivableReceiveModal, type AccountReceivableReceiveForm } from
 import { createAccountsReceivable, deleteAccountReceivable, listAccountsReceivable, markAccountReceivableAsReceived, updateAccountReceivable } from "@/features/accounts-receivable/services/accountReceivableService";
 import type { AccountReceivable, AccountReceivableForm } from "@/features/accounts-receivable/types/accountReceivableTypes";
 import { PaymentConfirmModal } from "@/features/accounts-payable/components/PaymentConfirmModal";
-import { createAccountPayable, deleteAccountPayable, listAccountsByFixedExpense, listAccountsPayable, markAccountAsPaid, updateAccountPayable } from "@/features/accounts-payable/services/accountPayableService";
+import { createAccountPayable, deleteAccountPayable, listAccountsByFixedExpense, listAccountsPayable, markAccountAsPaid, undoAccountPayment, updateAccountPayable } from "@/features/accounts-payable/services/accountPayableService";
 import type { AccountPayable } from "@/features/accounts-payable/types/accountPayableTypes";
 import { PlatformAdminPanel } from "@/features/admin/components/PlatformAdminPanel";
 import { isPlatformAdmin } from "@/features/admin/services/platformAdminService";
@@ -58,7 +58,7 @@ import type { FinancialCategory } from "@/features/financial-categories/types/fi
 import { PurchaseForm } from "@/features/purchases/components/PurchaseForm";
 import type { PurchaseFormState } from "@/features/purchases/components/PurchaseForm";
 import { PurchasesTable } from "@/features/purchases/components/PurchasesTable";
-import { createPurchaseWithAccounts, listPurchases, updatePurchase } from "@/features/purchases/services/purchaseService";
+import { createPurchaseWithAccounts, deletePurchaseWithAccounts, listPurchases, updatePurchase } from "@/features/purchases/services/purchaseService";
 import { deletePurchaseAttachment, uploadPurchaseAttachment } from "@/features/purchases/services/purchaseAttachmentService";
 import type { Purchase } from "@/features/purchases/types/purchaseTypes";
 import type { PurchaseAttachment } from "@/features/purchases/types/purchaseTypes";
@@ -259,6 +259,8 @@ export function OrquestraHubApp() {
   const [receivableReceiveSaving, setReceivableReceiveSaving] = useState(false);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AccountPayable | null>(null);
+  const [undoPaymentTarget, setUndoPaymentTarget] = useState<AccountPayable | null>(null);
+  const [deletePurchaseTarget, setDeletePurchaseTarget] = useState<Purchase | null>(null);
   const [formErrors, setFormErrors] = useState({ category: "", fixedExpense: "", purchase: "", receivable: "", store: "", supplier: "" });
   const [purchaseSearch, setPurchaseSearch] = useState("");
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
@@ -700,9 +702,9 @@ export function OrquestraHubApp() {
   }
 
   async function removeSupplier(supplier: Supplier) {
-    const linked = purchaseList.some((item) => item.supplier === supplier.name) || accountList.some((item) => item.supplier === supplier.name);
-    if (linked) { setFormErrors((errors) => ({ ...errors, supplier: "Este fornecedor possui compras ou contas vinculadas e não pode ser excluído." })); return; }
-    if (!window.confirm(`Excluir o fornecedor ${supplier.name}?`)) return;
+    const linkedCount = purchaseList.filter((item) => item.supplier === supplier.name).length + accountList.filter((item) => item.supplier === supplier.name).length;
+    const warning = linkedCount ? `\n\nEle aparece em ${linkedCount} compra(s)/conta(s). Esses lançamentos continuam no sistema com o nome "${supplier.name}".` : "";
+    if (!window.confirm(`Excluir o fornecedor ${supplier.name} do cadastro?${warning}`)) return;
     if (firebaseReady && user?.id !== demoUserId) await deleteSupplier(defaultTenantId, supplier.id);
     setSupplierList((items) => items.filter((item) => item.id !== supplier.id));
     setFormErrors((errors) => ({ ...errors, supplier: "" }));
@@ -1182,6 +1184,55 @@ export function OrquestraHubApp() {
     setPaymentToConfirm(account);
     setPaymentDateTime(nowDateTimeBR());
     setPaymentError("");
+  }
+
+  function requestUndoPayment(account: AccountPayable) {
+    if (!window.confirm(`Desfazer a baixa de ${account.supplier}, parcela ${account.installment}, no valor de ${account.amount}? A conta volta a ficar em aberto.`)) return;
+    setUndoPaymentTarget(account);
+  }
+
+  async function confirmUndoPayment(reason: string) {
+    if (!undoPaymentTarget) return;
+    const account = undoPaymentTarget;
+    const status: "Aberto" | "Atrasado" = accountDueTime(account.dueDate) < todaySaoPaulo().getTime() ? "Atrasado" : "Aberto";
+    if (firebaseReady && user?.id !== demoUserId) await undoAccountPayment(defaultTenantId, account.id, status);
+    setAccountList((items) => items.map((item) => item.id === account.id ? { ...item, paidAt: undefined, status } : item));
+    setUndoPaymentTarget(null);
+    await recordChange(defaultTenantId, user, "editou", "conta", account.id, {
+      details: `Baixa desfeita: ${financialAuditDetails(account)} | Motivo: ${reason}`,
+      metadata: { module: "financeiro" },
+    });
+  }
+
+  function requestDeletePurchase(purchase: Purchase) {
+    const linked = accountList.filter((item) => item.purchaseId === purchase.id);
+    const paid = linked.filter((item) => item.status === "Pago").length;
+    const paidWarning = paid ? `\n\nAtenção: ${paid} parcela(s) já estão pagas e também serão excluídas.` : "";
+    if (!window.confirm(`Excluir a compra ${purchase.invoiceNumber || ""} de ${purchase.supplier} (${purchase.total})?\n\nSerão excluídas também ${linked.length} parcela(s) em Contas a pagar e os anexos.${paidWarning}`)) return;
+    setDeletePurchaseTarget(purchase);
+  }
+
+  async function confirmDeletePurchase(reason: string) {
+    if (!deletePurchaseTarget) return;
+    const purchase = deletePurchaseTarget;
+    const linked = accountList.filter((item) => item.purchaseId === purchase.id);
+    try {
+      if (firebaseReady && user?.id !== demoUserId) {
+        await deletePurchaseWithAccounts(defaultTenantId, purchase.id, linked.map((item) => item.id));
+        const paths = [purchase.invoiceAttachment?.path, ...(purchase.boletoAttachments || []).map((file) => file.path)].filter((path): path is string => Boolean(path));
+        await Promise.all(paths.map((path) => deletePurchaseAttachment(path).catch(() => undefined)));
+      }
+    } catch {
+      throw new Error("Não foi possível excluir a compra. Verifique sua conexão e tente novamente.");
+    }
+    const linkedIds = new Set(linked.map((item) => item.id));
+    setPurchaseList((items) => items.filter((item) => item.id !== purchase.id));
+    setAccountList((items) => items.filter((item) => !linkedIds.has(item.id)));
+    setDeletePurchaseTarget(null);
+    await recordChange(defaultTenantId, user, "excluiu", "compra", purchase.id, {
+      details: `Compra ${purchase.invoiceNumber || "sem nota"} · ${purchase.supplier} · ${purchase.total} · ${linked.length} parcela(s) | Motivo: ${reason}`,
+      metadata: { module: "financeiro" },
+    });
   }
 
   function requestDeleteAccountPayable(account: AccountPayable) {
@@ -1769,6 +1820,7 @@ export function OrquestraHubApp() {
             />
           </div>
           <PurchasesTable
+            onDelete={canWrite ? requestDeletePurchase : undefined}
             onDeleteBoleto={canWrite ? removeBoletoAttachment : undefined}
             onDeleteInvoice={canWrite ? removeInvoiceAttachment : undefined}
             onEdit={canWrite ? (item) => setEditTarget({ kind: "purchase", item }) : undefined}
@@ -1790,6 +1842,7 @@ export function OrquestraHubApp() {
           <AccountsPayableTable
             accounts={filteredAccounts}
             onDelete={canWrite ? requestDeleteAccountPayable : undefined}
+            onUndoPaid={canWrite ? requestUndoPayment : undefined}
             onEdit={canWrite ? (item) => setEditTarget({ kind: "account", item }) : undefined}
             onMarkPaid={canWrite ? requestMarkPaid : undefined}
             onReceiptSelected={canWrite ? handleReceiptSelected : undefined}
@@ -1880,6 +1933,8 @@ export function OrquestraHubApp() {
         saving={receivableReceiveSaving}
       />
       {editTarget ? <EditModal fields={editFields(editTarget)} onClose={() => setEditTarget(null)} onSave={saveEdit} passwordRequired={editTarget.kind === "account" && editTarget.item.status === "Pago" && (user?.id === demoUserId || currentUserHasPassword())} reasonRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} title={`Editar ${editTarget.kind === "store" ? "loja" : editTarget.kind === "supplier" ? "fornecedor" : editTarget.kind === "purchase" ? "nota" : editTarget.kind === "fixedExpense" ? "despesa fixa" : "conta a pagar"}`} /> : null}
+      {undoPaymentTarget ? <ReasonModal description={`A conta volta para em aberto e a ação fica registrada na Auditoria. Conta: ${financialAuditDetails(undoPaymentTarget)}`} onCancel={() => setUndoPaymentTarget(null)} onConfirm={confirmUndoPayment} title="Motivo para desfazer a baixa" /> : null}
+      {deletePurchaseTarget ? <ReasonModal description={`A compra, as parcelas e os anexos serão excluídos e a ação fica registrada na Auditoria. Compra: ${deletePurchaseTarget.invoiceNumber || "sem nota"} · ${deletePurchaseTarget.supplier} · ${deletePurchaseTarget.total}`} onCancel={() => setDeletePurchaseTarget(null)} onConfirm={confirmDeletePurchase} title="Motivo da exclusão da compra" /> : null}
       {deleteTarget ? <ReasonModal description={`A exclusão será registrada no histórico financeiro. Conta: ${financialAuditDetails(deleteTarget)}`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDeleteAccountPayable} title="Motivo da exclusão" /> : null}
       <ReleaseNotesModal error={releaseNotesError} notes={currentReleaseNotes} onConfirm={confirmReleaseNotes} onDismiss={() => setReleaseNotesOpen(false)} open={releaseNotesOpen} saving={releaseNotesSaving} />
     </AppShell>

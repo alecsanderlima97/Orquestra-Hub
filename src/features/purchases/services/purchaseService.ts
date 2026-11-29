@@ -42,3 +42,12 @@ export async function listPurchases(tenantId: string): Promise<Purchase[]> {
   const snapshot = await getDocs(collection(db, tenantCollectionPath(tenantId, "purchases")));
   return snapshot.docs.map((item) => ({ id: item.id, ...item.data(), description: String(item.data().description || "") }) as Purchase);
 }
+
+/** Exclui a compra e as parcelas (contas a pagar) geradas por ela. */
+export async function deletePurchaseWithAccounts(tenantId: string, purchaseId: string, accountIds: string[]) {
+  if (!firebaseReady || !db) throw new Error("Firebase não está pronto para excluir a compra.");
+  const batch = writeBatch(db);
+  accountIds.forEach((accountId) => batch.delete(doc(db!, tenantCollectionPath(tenantId, "accountsPayable"), accountId)));
+  batch.delete(doc(db, tenantCollectionPath(tenantId, "purchases"), purchaseId));
+  await batch.commit();
+}

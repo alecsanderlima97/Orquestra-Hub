@@ -1,4 +1,4 @@
-import { CheckCircle2, MessageCircle, Paperclip, Pencil, Trash2 } from "lucide-react";
+import { CheckCircle2, MessageCircle, Paperclip, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
 import { SortableHeader, type SortDirection } from "@/components/ui/SortableHeader";
@@ -55,6 +55,7 @@ export function AccountsPayableTable({
   accounts,
   onDelete,
   onMarkPaid,
+  onUndoPaid,
   onEdit,
   onReceiptSelected,
   receiptRequiredOnPayment = false,
@@ -63,6 +64,7 @@ export function AccountsPayableTable({
   accounts: AccountPayable[];
   onDelete?: (account: AccountPayable) => void;
   onMarkPaid?: (id: string) => void;
+  onUndoPaid?: (account: AccountPayable) => void;
   onEdit?: (account: AccountPayable) => void;
   onReceiptSelected?: (id: string, file: File) => void;
   receiptRequiredOnPayment?: boolean;
@@ -180,16 +182,20 @@ export function AccountsPayableTable({
                     <div className="grid grid-cols-3 justify-items-center gap-1">
                       <button aria-label="Editar conta" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(account)} title={account.status === "Pago" ? "Editar conta paga mediante confirmação da senha" : "Editar esta conta a pagar"} type="button"><Pencil size={16} /></button>
                       <button aria-label="Excluir lançamento" className="rounded-md border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(account)} title="Excluir somente este lançamento de conta a pagar" type="button"><Trash2 size={16} /></button>
-                      <button
-                        aria-label="Dar baixa"
-                        className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-                        disabled={account.status === "Pago" || !onMarkPaid}
-                        onClick={() => onMarkPaid?.(account.id)}
-                        title={!onMarkPaid ? "Seu perfil não tem permissão para registrar a baixa." : receiptRequiredOnPayment && !account.receiptName && !account.receiptPath ? "Anexe o comprovante antes de registrar a baixa." : "Confirmar que este boleto foi pago e registrar a baixa."}
-                        type="button"
-                      >
-                        <CheckCircle2 size={16} />
-                      </button>
+                      {account.status === "Pago" && onUndoPaid ? (
+                        <button aria-label="Desfazer baixa" className="rounded-md border border-slate-200 bg-white p-1.5 text-amber-700 hover:bg-amber-50" onClick={() => onUndoPaid(account)} title="Desfazer a baixa (pagamento registrado por engano)" type="button"><RotateCcw size={16} /></button>
+                      ) : (
+                        <button
+                          aria-label="Dar baixa"
+                          className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                          disabled={account.status === "Pago" || !onMarkPaid}
+                          onClick={() => onMarkPaid?.(account.id)}
+                          title={!onMarkPaid ? "Seu perfil não tem permissão para registrar a baixa." : receiptRequiredOnPayment && !account.receiptName && !account.receiptPath ? "Anexe o comprovante antes de registrar a baixa." : "Confirmar que este boleto foi pago e registrar a baixa."}
+                          type="button"
+                        >
+                          <CheckCircle2 size={16} />
+                        </button>
+                      )}
                       <button aria-label="Enviar pelo WhatsApp" className="rounded-md border border-slate-200 bg-white p-1.5 text-emerald-700 hover:bg-emerald-50" onClick={() => onWhatsApp?.(account)} title="Abrir alerta ou confirmação no WhatsApp" type="button"><MessageCircle size={16} /></button>
                       <button
                         aria-label="Anexar comprovante"

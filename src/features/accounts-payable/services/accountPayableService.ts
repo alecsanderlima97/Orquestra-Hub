@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, deleteField, doc, getDocs, orderBy, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { db, firebaseReady } from "@/lib/firebase/config";
 import { formatFirebaseDateTime } from "@/lib/formatters/br";
 import { withoutUndefinedFields } from "@/lib/firebase/firestoreData";
@@ -60,4 +60,14 @@ export async function listAccountsByFixedExpense(tenantId: string, fixedExpenseI
 export async function createAccountPayable(tenantId: string, account: Omit<AccountPayable, "id">) {
   if (!firebaseReady || !db) throw new Error("Firebase não está pronto para salvar a conta.");
   return addDoc(collection(db, tenantCollectionPath(tenantId, collectionName)), { ...account, createdAt: serverTimestamp() });
+}
+
+/** Desfaz uma baixa registrada por engano: volta a conta para Aberto/Atrasado. */
+export async function undoAccountPayment(tenantId: string, accountId: string, status: "Aberto" | "Atrasado") {
+  if (!firebaseReady || !db) throw new Error("Firebase não está pronto para desfazer a baixa.");
+  try {
+    await updateDoc(doc(db, tenantCollectionPath(tenantId, collectionName), accountId), { paidAt: deleteField(), status, updatedAt: serverTimestamp() });
+  } catch (error) {
+    throw paymentUpdateError(error);
+  }
 }
