@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { extractDocument } from "@/features/ai/services/documentExtractionService";
+import { DocumentAiReader } from "@/features/ai/components/DocumentAiReader";
 import type { ReactNode } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -283,6 +285,11 @@ export function OrquestraHubApp() {
   const [showStoreForm, setShowStoreForm] = useState(false);
   const [showAllStoreSummary, setShowAllStoreSummary] = useState(false);
   const [showSupplierForm, setShowSupplierForm] = useState(false);
+  const [supplierAssistMessage, setSupplierAssistMessage] = useState("");
+  const [supplierAssistBusy, setSupplierAssistBusy] = useState(false);
+  const lastSupplierLookup = useRef("");
+  const [purchaseAssistMessage, setPurchaseAssistMessage] = useState("");
+  const [purchaseAssistBusy, setPurchaseAssistBusy] = useState(false);
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
   const [subscriptionPixOpen, setSubscriptionPixOpen] = useState(false);
   const [subscriptionPromptDismissedKey, setSubscriptionPromptDismissedKey] = useState("");
@@ -557,6 +564,89 @@ export function OrquestraHubApp() {
       await recordAudit(tenantId, currentUser, action, entity, entityId, details);
     } catch {
       // A falha no histórico não pode impedir o lançamento financeiro principal.
+    }
+  }
+
+  async function lookupSupplierCnpj(document: string) {
+    const digits = document.replace(/\D/g, "");
+    if (digits.length !== 14 || lastSupplierLookup.current === digits) return;
+    lastSupplierLookup.current = digits;
+    setSupplierAssistMessage("Buscando dados do CNPJ...");
+    try {
+      const response = await fetch(`/api/lookup?type=cnpj&value=${digits}`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) { setSupplierAssistMessage(data.error || "CNPJ não encontrado. Preencha manualmente."); return; }
+      const name = toTitleCaseBR(String(data.tradeName || data.legalName || ""));
+      const address = toTitleCaseBR([[data.address, data.addressNumber].filter(Boolean).join(", "), data.neighborhood, [data.city, data.state].filter(Boolean).join("/")].filter(Boolean).join(" - "));
+      const phone = data.phone ? formatPhone(String(data.phone)) : "";
+      const email = String(data.publicEmail || "");
+      const summary = [name && `Nome: ${name}`, data.legalName && `Razão social: ${data.legalName}`, address && `Endereço: ${address}`, phone && `Telefone: ${phone}`, email && `E-mail: ${email}`].filter(Boolean).join("\n");
+      setSupplierAssistMessage("");
+      if (!summary || !window.confirm(`Encontramos estes dados para o CNPJ:\n\n${summary}\n\nDeseja preencher o cadastro com eles?`)) return;
+      setSupplierForm((form) => ({ ...form, address: address || form.address, email: email || form.email, name: name || form.name, phone: phone || form.phone }));
+      setSupplierAssistMessage("Dados do CNPJ preenchidos. Confira antes de salvar.");
+    } catch {
+      setSupplierAssistMessage("Não foi possível consultar o CNPJ agora. Preencha manualmente.");
+    }
+  }
+
+  async function readSupplierDocument(file: File) {
+    setSupplierAssistBusy(true);
+    setSupplierAssistMessage("A IA está lendo o documento...");
+    try {
+      const fields = await extractDocument(defaultTenantId, "supplier", file);
+      const filled = Object.entries(fields).filter(([, value]) => value);
+      if (!filled.length) { setSupplierAssistMessage("A IA não encontrou dados de fornecedor neste documento."); return; }
+      setSupplierForm((form) => ({
+        ...form,
+        ...Object.fromEntries(filled),
+        address: fields.address ? toTitleCaseBR(fields.address) : form.address,
+        bank: fields.bank ? toTitleCaseBR(fields.bank) : form.bank,
+        contactName: fields.contactName ? toTitleCaseBR(fields.contactName) : form.contactName,
+        name: fields.name ? toTitleCaseBR(fields.name) : form.name,
+      }));
+      if (fields.document) lastSupplierLookup.current = fields.document.replace(/\D/g, "");
+      setSupplierAssistMessage(`IA preencheu ${filled.length} campo(s). Confira antes de salvar.`);
+    } catch (error) {
+      setSupplierAssistMessage(error instanceof Error ? error.message : "Não foi possível ler o documento.");
+    } finally {
+      setSupplierAssistBusy(false);
+    }
+  }
+
+  async function readPurchaseDocument(file: File) {
+    setPurchaseAssistBusy(true);
+    setPurchaseAssistMessage("A IA está lendo o documento...");
+    try {
+      const fields = await extractDocument(defaultTenantId, "purchase", file);
+      const supplierDigits = fields.supplierDocument.replace(/\D/g, "");
+      const normalizedName = fields.supplierName.toLocaleLowerCase("pt-BR");
+      const matchedSupplier = supplierList.find((supplier) => (supplierDigits && supplier.document?.replace(/\D/g, "") === supplierDigits) || (normalizedName && supplier.name.toLocaleLowerCase("pt-BR") === normalizedName));
+      const dueDates = fields.dueDates;
+      setPurchaseForm((form) => ({
+        ...form,
+        dailyInterestAmount: fields.dailyInterestAmount || form.dailyInterestAmount,
+        dailyInterestPercent: fields.dailyInterestPercent || form.dailyInterestPercent,
+        description: fields.description ? toTitleCaseBR(fields.description) : form.description,
+        dueDate: dueDates[0] || form.dueDate,
+        installmentDueDates: dueDates.length ? dueDates : form.installmentDueDates,
+        installments: dueDates.length ? String(dueDates.length) : form.installments,
+        invoiceNumber: fields.invoiceNumber || form.invoiceNumber,
+        issueDate: fields.issueDate || form.issueDate,
+        lateFeeAmount: fields.lateFeeAmount || form.lateFeeAmount,
+        lateFeePercent: fields.lateFeePercent || form.lateFeePercent,
+        protestAfterDays: fields.protestAfterDays || form.protestAfterDays,
+        supplier: matchedSupplier?.name || form.supplier,
+        total: fields.total || form.total,
+      }));
+      const supplierNote = matchedSupplier
+        ? ` Fornecedor encontrado: ${matchedSupplier.name}.`
+        : fields.supplierName ? ` Fornecedor "${fields.supplierName}" não está cadastrado; cadastre ou escolha na lista.` : "";
+      setPurchaseAssistMessage(`IA preencheu a compra.${supplierNote} Loja e categoria escolha manualmente. Confira tudo antes de lançar.`);
+    } catch (error) {
+      setPurchaseAssistMessage(error instanceof Error ? error.message : "Não foi possível ler o documento.");
+    } finally {
+      setPurchaseAssistBusy(false);
     }
   }
 
@@ -1611,8 +1701,9 @@ export function OrquestraHubApp() {
         <Section description="Cadastro central de fornecedores." id="fornecedores" title="Fornecedores">
           {canWrite ? <div className="mb-4 flex justify-end"><button className="inline-flex h-11 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800" onClick={() => setShowSupplierForm((visible) => !visible)} type="button">{showSupplierForm ? <X size={18} /> : <Plus size={18} />}{showSupplierForm ? "Cancelar cadastro" : "Cadastrar novo fornecedor"}</button></div> : null}
           {showSupplierForm ? <div className="mb-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-4">
+            <div className="md:col-span-4"><DocumentAiReader busy={supplierAssistBusy} description="Envie nota fiscal, boleto ou cartão CNPJ do fornecedor e a IA preenche o cadastro." message={supplierAssistMessage} onFile={(file) => void readSupplierDocument(file)} title="Ler documento com IA" /></div>
             <TextField label="Nome" onBlur={() => setSupplierForm((form) => ({ ...form, name: toTitleCaseBR(form.name) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, name: toTitleCaseTypingBR(event.target.value) }))} placeholder="Nome do Fornecedor" value={supplierForm.name} />
-            <TextField label="CNPJ" onChange={(event) => setSupplierForm((form) => ({ ...form, document: formatCnpj(event.target.value) }))} placeholder="00.000.000/0000-00" value={supplierForm.document} />
+            <TextField label="CNPJ" onChange={(event) => { const document = formatCnpj(event.target.value); setSupplierForm((form) => ({ ...form, document })); void lookupSupplierCnpj(document); }} placeholder="00.000.000/0000-00" value={supplierForm.document} />
             <TextField label="Pessoa de contato" onBlur={() => setSupplierForm((form) => ({ ...form, contactName: toTitleCaseBR(form.contactName) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, contactName: toTitleCaseTypingBR(event.target.value) }))} placeholder="Nome do contato" value={supplierForm.contactName} />
             <TextField label="Telefone" onChange={(event) => setSupplierForm((form) => ({ ...form, phone: formatPhone(event.target.value) }))} placeholder="(00) 00000-0000" value={supplierForm.phone} />
             <TextField label="E-mail" onChange={(event) => setSupplierForm((form) => ({ ...form, email: event.target.value }))} placeholder="financeiro@fornecedor.com" type="email" value={supplierForm.email} />
@@ -1650,6 +1741,9 @@ export function OrquestraHubApp() {
         <Section description="Lance a nota e gere parcelas automaticamente." id="compras" title="Compras e notas">
           {canWrite ? <div className="mb-4 flex justify-end"><button className="inline-flex h-11 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800" onClick={() => setShowPurchaseForm((visible) => !visible)} type="button">{showPurchaseForm ? <X size={18} /> : <Plus size={18} />}{showPurchaseForm ? "Cancelar lançamento" : "Cadastrar nova compra"}</button></div> : null}
           {showPurchaseForm ? <PurchaseForm
+            aiBusy={purchaseAssistBusy}
+            aiMessage={purchaseAssistMessage}
+            onAiFile={(file) => void readPurchaseDocument(file)}
             boletoFiles={boletoFiles}
             categoryError={formErrors.category}
             categoryOptions={financialCategories.filter((category) => category.active).map((category) => ({ id: category.id, name: category.name }))}
