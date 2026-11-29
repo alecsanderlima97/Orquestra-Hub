@@ -79,6 +79,7 @@ import type { Store } from "@/features/stores/types/storeTypes";
 import { UsersPanel } from "@/features/users/components/UsersPanel";
 import { listTenantUsers, updateTenantUserRole } from "@/features/users/services/userService";
 import { cancelInvite, createInvite, listInvites, type Invite } from "@/features/users/services/inviteService";
+import { deleteClosedInvites, removeTenantUserAccess } from "@/features/users/services/accessService";
 import { canManageUsers, canWrite as roleCanWrite, wouldRemoveLastOwner } from "@/features/users/utils/accessRules";
 import { SuppliersTable } from "@/features/suppliers/components/SuppliersTable";
 import { createSupplier, deleteSupplier, listSuppliers, updateSupplier } from "@/features/suppliers/services/supplierService";
@@ -1237,6 +1238,30 @@ export function OrquestraHubApp() {
     setHasSessionChanges(true);
   }
 
+  async function deleteInvites(codes: string[]) {
+    try {
+      const deleted = await deleteClosedInvites(defaultTenantId, codes);
+      setInvites((items) => items.filter((item) => !deleted.includes(item.code)));
+      setHasSessionChanges(true);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Não foi possível excluir os convites.");
+    }
+  }
+
+  async function removeUserAccess(target: AppUser) {
+    if (!window.confirm(`Remover o acesso de ${target.name || target.email} a esta empresa? A pessoa perde o acesso imediatamente; os lançamentos feitos por ela continuam no sistema.`)) return;
+    const deleteLogin = isPlatformAdmin(user)
+      && window.confirm(`Também apagar a conta de login de ${target.email}? Só é apagada se ela não tiver acesso a outra empresa. Depois disso, um novo convite cria um login novo.`);
+    try {
+      const result = await removeTenantUserAccess(defaultTenantId, target.id, deleteLogin);
+      setTenantUsers((items) => items.filter((item) => item.id !== target.id));
+      setHasSessionChanges(true);
+      if (deleteLogin && !result.loginDeleted) window.alert("Acesso removido. O login não foi apagado porque a pessoa ainda tem acesso a outra empresa.");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Não foi possível remover o acesso.");
+    }
+  }
+
   function exportFilteredAccounts() {
     const header = ["Fornecedor", "Categoria", "Loja", "Parcela", "Vencimento", "Valor", "Status", "Pago em", "Comprovante"];
     const rows = filteredAccounts.map((account) => [
@@ -1705,7 +1730,7 @@ export function OrquestraHubApp() {
                 <CompaniesPanel companies={companies} currentTenantId={user.tenantId} onCreate={addCompany} onSelect={changeCompany} />
               </CollapsibleSettingsBlock>
               <CollapsibleSettingsBlock description="Convide usuários e defina quem pode administrar, lançar ou apenas consultar." storageKey="settings-users-open" title="Usuários e permissões">
-                <UsersPanel currentUserId={user.id} invites={invites} onCancelInvite={removeInvite} onCreateInvite={generateInvite} onRoleChange={changeUserRole} userLimit={plan.userLimit} users={tenantUsers} />
+                <UsersPanel currentUserId={user.id} invites={invites} onCancelInvite={removeInvite} onDeleteInvites={deleteInvites} onRemoveUser={removeUserAccess} onCreateInvite={generateInvite} onRoleChange={changeUserRole} userLimit={plan.userLimit} users={tenantUsers} />
               </CollapsibleSettingsBlock>
               <CollapsibleSettingsBlock description="Baixe ou importe dados da empresa atual com cuidado." storageKey="settings-backup-open" title="Backup e exportação">
                 <BackupPanel data={backupData} onImport={importBackup} />
