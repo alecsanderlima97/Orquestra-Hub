@@ -15,8 +15,9 @@ import { TextField } from "@/components/ui/TextField";
 import { CollapsiblePanel } from "@/components/ui/CollapsiblePanel";
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
 import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
-import { AccountsPayableFilters, matchesMonthFilter, monthFilterAll, monthOptionsFromAccounts } from "@/features/accounts-payable/components/AccountsPayableFilters";
+import { AccountsPayableFilters, matchesMonthFilter, monthFilterAll, monthFilterThisMonth, monthOptionsFromAccounts } from "@/features/accounts-payable/components/AccountsPayableFilters";
 import type { AccountFilters } from "@/features/accounts-payable/components/AccountsPayableFilters";
+import { projectFixedExpenseAccounts } from "@/features/accounts-payable/utils/fixedExpenseProjection";
 import { AccountsPayableExport } from "@/features/accounts-payable/components/AccountsPayableExport";
 import { AccountsPayableSummary } from "@/features/accounts-payable/components/AccountsPayableSummary";
 import type { AccountsPayableSummaryItem } from "@/features/accounts-payable/components/AccountsPayableSummary";
@@ -487,7 +488,11 @@ export function OrquestraHubApp() {
   const visibleStoreOpenSummary = showAllStoreSummary ? storeOpenSummary : storeOpenSummary.slice(0, DEFAULT_LIST_LIMIT);
   const overdueTotal = accountList.filter((item) => item.status !== "Pago" && accountDueTime(item.dueDate) < todayTime).reduce((total, item) => total + parseMoney(item.amount), 0);
   const financialAlerts = buildFinancialAlerts(accountList, fixedExpenses);
-  const filteredAccounts = accountList
+  const projectedFixedAccounts = useMemo(() => projectFixedExpenseAccounts(fixedExpenses, accountList, todaySaoPaulo()), [fixedExpenses, accountList]);
+  // Previstas só entram quando a pessoa olha para meses futuros (Próximos meses ou um mês específico).
+  const showProjected = accountFilters.month !== monthFilterAll && accountFilters.month !== monthFilterThisMonth;
+  const accountsInView = useMemo(() => (showProjected ? accountList.concat(projectedFixedAccounts) : accountList), [showProjected, accountList, projectedFixedAccounts]);
+  const filteredAccounts = accountsInView
     .filter((account) => {
       const statusMatch = accountFilters.status === "Todos" || account.status === accountFilters.status;
       const storeMatch = accountFilters.store === "Todas" || account.store === accountFilters.store;
@@ -1832,7 +1837,7 @@ export function OrquestraHubApp() {
         <Section description="Controle vencimento, baixa e status." id="contas-a-pagar" title="Contas a pagar">
           <AccountsPayableFilters
             filters={accountFilters}
-            monthOptions={monthOptionsFromAccounts(accountList.map((account) => account.dueDate))}
+            monthOptions={monthOptionsFromAccounts([...accountList, ...projectedFixedAccounts].map((account) => account.dueDate))}
             onChange={setAccountFilters}
             storeOptions={storeList.map((store) => store.name)}
             supplierOptions={supplierList.map((supplier) => supplier.name)}
