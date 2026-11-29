@@ -1,4 +1,4 @@
-import { browserLocalPersistence, createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, GoogleAuthProvider, onAuthStateChanged, reauthenticateWithCredential, setPersistence, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut, updateProfile, type User } from "firebase/auth";
+import { browserLocalPersistence, createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, GoogleAuthProvider, onAuthStateChanged, reauthenticateWithCredential, reauthenticateWithPopup, setPersistence, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut, updateProfile, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { defaultPlanId, getPlanRules, normalizePlanId } from "@/features/plans/planRules";
 import { DEFAULT_SUBSCRIPTION_GRACE_DAYS, normalizeSubscriptionGraceDays } from "@/features/billing/subscriptionRules";
@@ -312,10 +312,21 @@ export async function logoutUser() {
   await signOut(auth);
 }
 
+/** Login com e-mail e senha? Quem entra só pelo Google não tem senha para confirmar. */
+export function currentUserHasPassword() {
+  const providers = auth?.currentUser?.providerData || [];
+  return !providers.length || providers.some((provider) => provider.providerId === "password");
+}
+
 export async function verifyCurrentPassword(password: string) {
   if (!firebaseReady || !auth?.currentUser?.email) return password === "123456";
+  if (!currentUserHasPassword()) {
+    // Conta Google: confirma a identidade pela janela do Google.
+    await reauthenticateWithPopup(auth.currentUser, new GoogleAuthProvider()).catch(() => { throw new Error("Confirmação com o Google cancelada ou não concluída."); });
+    return true;
+  }
   const credential = EmailAuthProvider.credential(auth.currentUser.email, password);
-  await reauthenticateWithCredential(auth.currentUser, credential);
+  await reauthenticateWithCredential(auth.currentUser, credential).catch(() => { throw new Error("Senha incorreta. Confira a senha de login e tente novamente."); });
   return true;
 }
 
