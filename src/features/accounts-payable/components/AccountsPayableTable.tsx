@@ -1,9 +1,11 @@
 import { CheckCircle2, MessageCircle, Paperclip, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
+import { ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
 import { SortableHeader, type SortDirection } from "@/components/ui/SortableHeader";
 import { brCurrencyFormatter, formatFirebaseDateTime, parseBRL, parseDateBR, todaySaoPaulo } from "@/lib/formatters/br";
 import type { AccountPayable } from "../types/accountPayableTypes";
+
+const ACCOUNTS_LIST_LIMIT = 20;
 
 const statusStyles: Record<AccountPayable["status"], string> = {
   Aberto: "bg-amber-100 text-amber-800",
@@ -72,18 +74,20 @@ export function AccountsPayableTable({
 }) {
   const [sort, setSort] = useState<{ direction: SortDirection; key: AccountSortKey }>({ direction: "asc", key: "dueDate" });
   const orderedAccounts = useMemo(() => accounts.toSorted((a, b) => {
+    // Na ordem padrão por vencimento, contas pagas vão para o fim para não esconder as próximas a pagar.
+    if (sort.key === "dueDate" && (a.status === "Pago") !== (b.status === "Pago")) return a.status === "Pago" ? 1 : -1;
     const left = sort.key === "amount" ? parseBRL(a.amount) : sort.key === "dueDate" ? parseDateBR(a.dueDate).getTime() : (a[sort.key] || "");
     const right = sort.key === "amount" ? parseBRL(b.amount) : sort.key === "dueDate" ? parseDateBR(b.dueDate).getTime() : (b[sort.key] || "");
     const comparison = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), "pt-BR", { numeric: true, sensitivity: "base" });
     return sort.direction === "asc" ? comparison : -comparison;
   }), [accounts, sort]);
   const [showAll, setShowAll] = useState(false);
-  const visibleAccounts = showAll ? orderedAccounts : orderedAccounts.slice(0, DEFAULT_LIST_LIMIT);
+  const visibleAccounts = showAll ? orderedAccounts : orderedAccounts.slice(0, ACCOUNTS_LIST_LIMIT);
   const requestSort = (key: AccountSortKey) => setSort((current) => ({ direction: current.key === key && current.direction === "asc" ? "desc" : "asc", key }));
 
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className={`divide-y divide-slate-100 lg:hidden ${showAll && orderedAccounts.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
+      <div className={`divide-y divide-slate-100 lg:hidden ${showAll && orderedAccounts.length > ACCOUNTS_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
         {orderedAccounts.length ? visibleAccounts.map((account) => {
           const label = dueLabel(account);
           const charges = lateCharge(account);
@@ -116,7 +120,7 @@ export function AccountsPayableTable({
         }) : <p className="px-2 py-8 text-center text-sm text-slate-500">Nenhuma conta encontrada com os filtros selecionados.</p>}
       </div>
 
-      <div className={`hidden overflow-x-auto lg:block ${showAll && orderedAccounts.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
+      <div className={`hidden overflow-x-auto lg:block ${showAll && orderedAccounts.length > ACCOUNTS_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
       <table className="w-full table-fixed text-left text-xs lg:text-sm">
         <thead className="bg-slate-50 text-slate-600">
           <tr>
@@ -229,7 +233,7 @@ export function AccountsPayableTable({
       </table>
       </div>
       <div className="px-3 pb-3 sm:px-5">
-        <ListVisibilityToggle expanded={showAll} onToggle={() => setShowAll((current) => !current)} total={orderedAccounts.length} />
+        <ListVisibilityToggle limit={ACCOUNTS_LIST_LIMIT} expanded={showAll} onToggle={() => setShowAll((current) => !current)} total={orderedAccounts.length} />
       </div>
     </div>
   );
