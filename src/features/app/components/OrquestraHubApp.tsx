@@ -13,7 +13,7 @@ import { TextField } from "@/components/ui/TextField";
 import { CollapsiblePanel } from "@/components/ui/CollapsiblePanel";
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
 import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
-import { AccountsPayableFilters } from "@/features/accounts-payable/components/AccountsPayableFilters";
+import { AccountsPayableFilters, matchesMonthFilter, monthFilterAll, monthOptionsFromAccounts } from "@/features/accounts-payable/components/AccountsPayableFilters";
 import type { AccountFilters } from "@/features/accounts-payable/components/AccountsPayableFilters";
 import { AccountsPayableExport } from "@/features/accounts-payable/components/AccountsPayableExport";
 import { AccountsPayableSummary } from "@/features/accounts-payable/components/AccountsPayableSummary";
@@ -246,7 +246,7 @@ export function OrquestraHubApp() {
   const [tenantUsers, setTenantUsers] = useState<AppUser[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [fixedExpenseForm, setFixedExpenseForm] = useState<FixedExpenseForm>({ alertDays: "5", amount: "R$ 0,00", category: "", dueDay: "10", name: "", payee: "", store: stores[0]?.name || "" });
-  const [accountFilters, setAccountFilters] = useState<AccountFilters>({ status: "Todos", store: "Todas", supplier: "Todos" });
+  const [accountFilters, setAccountFilters] = useState<AccountFilters>({ month: monthFilterAll, status: "Todos", store: "Todas", supplier: "Todos" });
   const [paymentToConfirm, setPaymentToConfirm] = useState<AccountPayable | null>(null);
   const [paymentDateTime, setPaymentDateTime] = useState("");
   const [paymentError, setPaymentError] = useState("");
@@ -483,7 +483,8 @@ export function OrquestraHubApp() {
       const statusMatch = accountFilters.status === "Todos" || account.status === accountFilters.status;
       const storeMatch = accountFilters.store === "Todas" || account.store === accountFilters.store;
       const supplierMatch = accountFilters.supplier === "Todos" || account.supplier === accountFilters.supplier;
-      return statusMatch && storeMatch && supplierMatch;
+      const monthMatch = matchesMonthFilter(account.dueDate, accountFilters.month);
+      return statusMatch && storeMatch && supplierMatch && monthMatch;
     })
     .toSorted((a, b) => compareDateBR(a.dueDate, b.dueDate));
   const filteredOpenTotal = filteredAccounts.filter((item) => item.status === "Aberto").reduce((total, item) => total + parseMoney(item.amount), 0);
@@ -1685,6 +1686,7 @@ export function OrquestraHubApp() {
         <Section description="Controle vencimento, baixa e status." id="contas-a-pagar" title="Contas a pagar">
           <AccountsPayableFilters
             filters={accountFilters}
+            monthOptions={monthOptionsFromAccounts(accountList.map((account) => account.dueDate))}
             onChange={setAccountFilters}
             storeOptions={storeList.map((store) => store.name)}
             supplierOptions={supplierList.map((supplier) => supplier.name)}

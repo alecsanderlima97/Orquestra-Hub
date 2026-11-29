@@ -2,24 +2,71 @@ import { SelectField } from "@/components/ui/SelectField";
 import type { AccountPayable } from "../types/accountPayableTypes";
 
 export type AccountFilters = {
+  month: string;
   status: "Todos" | AccountPayable["status"];
   store: string;
   supplier: string;
 };
 
+const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+
+export const monthFilterAll = "Todos os meses";
+export const monthFilterThisMonth = "Este mês";
+export const monthFilterUpcoming = "Próximos meses";
+
+/** "10/12/2026" -> "Dezembro/2026" */
+export function monthLabelFromDueDate(dueDate: string) {
+  const [, month, year] = dueDate.split("/").map(Number);
+  if (!month || !year) return "";
+  return `${monthNames[month - 1]}/${year}`;
+}
+
+function monthKey(dueDate: string) {
+  const [, month, year] = dueDate.split("/").map(Number);
+  return year * 100 + month;
+}
+
+/** Filtra pela opção escolhida; `now` define o mês atual. */
+export function matchesMonthFilter(dueDate: string, filter: string, now = new Date()) {
+  if (!filter || filter === monthFilterAll) return true;
+  const current = now.getFullYear() * 100 + now.getMonth() + 1;
+  const key = monthKey(dueDate);
+  if (filter === monthFilterThisMonth) return key === current;
+  if (filter === monthFilterUpcoming) return key > current;
+  return monthLabelFromDueDate(dueDate) === filter;
+}
+
+/** Meses que têm contas, em ordem cronológica. */
+export function monthOptionsFromAccounts(dueDates: string[]) {
+  const unique = new Map<number, string>();
+  dueDates.forEach((dueDate) => {
+    const label = monthLabelFromDueDate(dueDate);
+    if (label) unique.set(monthKey(dueDate), label);
+  });
+  return [...unique.entries()].sort(([a], [b]) => a - b).map(([, label]) => label);
+}
+
 export function AccountsPayableFilters({
   filters,
+  monthOptions,
   onChange,
   storeOptions,
   supplierOptions,
 }: {
   filters: AccountFilters;
+  monthOptions: string[];
   onChange: (filters: AccountFilters) => void;
   storeOptions: string[];
   supplierOptions: string[];
 }) {
   return (
-    <div className="mb-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-3">
+    <div className="mb-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2 xl:grid-cols-4">
+      <SelectField
+        label="Mês"
+        onChange={(month) => onChange({ ...filters, month })}
+        options={[monthFilterAll, monthFilterThisMonth, monthFilterUpcoming, ...monthOptions]}
+        value={filters.month}
+      />
       <SelectField
         label="Status"
         onChange={(status) => onChange({ ...filters, status: status as AccountFilters["status"] })}
