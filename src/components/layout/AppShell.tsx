@@ -1,5 +1,6 @@
 "use client";
 
+import { navigationModeEvent, readNavigationMode, type NavigationMode } from "@/lib/preferences/navigationMode";
 import {
   BarChart3,
   BadgeDollarSign,
@@ -17,7 +18,7 @@ import {
   UserRound,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { AppUser } from "@/features/auth/types/authTypes";
 import type { CompanyMembership } from "@/features/auth/types/authTypes";
 import { OrquestraBrand } from "@/components/branding/OrquestraBrand";
@@ -64,29 +65,54 @@ export function AppShell({
   );
   const [activeSection, setActiveSection] = useState(visibleNavigation[0].id);
 
+  const navigationMode = useSyncExternalStore<NavigationMode>(
+    (notify) => { window.addEventListener(navigationModeEvent, notify); return () => window.removeEventListener(navigationModeEvent, notify); },
+    readNavigationMode,
+    () => "abas",
+  );
+  const lockedTabs = navigationMode === "abas";
+
   useEffect(() => {
-    // Abas travadas: exibe somente o módulo selecionado, sem rolagem contínua entre eles.
+    // Abas travadas: exibe somente o módulo selecionado. Rolagem livre: rola até a seção.
     function syncFromHash() {
       const hashId = decodeURIComponent(window.location.hash.slice(1));
       if (!visibleNavigation.some((item) => item.id === hashId)) return;
       setActiveSection(hashId);
-      window.requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+      window.requestAnimationFrame(() => {
+        if (lockedTabs) window.scrollTo({ top: 0 });
+        else document.getElementById(hashId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     }
     syncFromHash();
     window.addEventListener("hashchange", syncFromHash);
     return () => window.removeEventListener("hashchange", syncFromHash);
-  }, [visibleNavigation]);
+  }, [visibleNavigation, lockedTabs]);
+
+  useEffect(() => {
+    if (lockedTabs) return;
+    // Rolagem livre: destaca no menu a seção visível.
+    function updateFromScroll() {
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24) {
+        setActiveSection(visibleNavigation.at(-1)?.id || "configuracoes");
+        return;
+      }
+      const current = visibleNavigation.map((item) => document.getElementById(item.id)).filter(Boolean).filter((section) => section!.getBoundingClientRect().top <= window.innerHeight * 0.38).at(-1);
+      if (current?.id) setActiveSection(current.id);
+    }
+    window.addEventListener("scroll", updateFromScroll, { passive: true });
+    return () => window.removeEventListener("scroll", updateFromScroll);
+  }, [visibleNavigation, lockedTabs]);
 
   function openSection(id: string) {
     setActiveSection(id);
     if (window.location.hash !== `#${id}`) window.history.pushState(null, "", `#${id}`);
-    window.scrollTo({ top: 0 });
+    if (lockedTabs) window.scrollTo({ top: 0 });
+    else document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const hiddenSectionsCss = visibleNavigation
-    .filter((item) => item.id !== activeSection)
-    .map((item) => `#${item.id}`)
-    .join(",");
+  const hiddenSectionsCss = lockedTabs
+    ? visibleNavigation.filter((item) => item.id !== activeSection).map((item) => `#${item.id}`).join(",")
+    : "";
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-950">

@@ -1,10 +1,11 @@
 "use client";
 
-import { Bell, Check, ChevronDown, ChevronUp, Clock3, Code2, CreditCard, Database, MessageCircle, Palette, ReceiptText, ShieldCheck, Sparkles } from "lucide-react";
+import { Bell, Check, ChevronDown, ChevronUp, Clock3, Code2, CreditCard, Database, MessageCircle, Palette, ReceiptText, Rows3, ShieldCheck, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { AiCreditsPanel } from "@/features/ai/components/AiCreditsPanel";
 import { getPlanRules, plans, type PlanId } from "@/features/plans/planRules";
 import { firebaseReady } from "@/lib/firebase/config";
+import { readNavigationMode, saveNavigationMode, type NavigationMode } from "@/lib/preferences/navigationMode";
 
 const themes = [
   { id: "claro", label: "Claro", colors: ["#f1f5f9", "#ffffff", "#0891b2"] },
@@ -31,6 +32,12 @@ export function SystemSettings({ canManageCompanySettings, companyName, onReceip
     window.setTimeout(() => applyTheme(saved), 0);
     return saved;
   });
+
+  const [navigationMode, setNavigationMode] = useState<NavigationMode>(() => typeof window === "undefined" ? "abas" : readNavigationMode());
+  const navigationOptions: { id: NavigationMode; label: string; description: string }[] = [
+    { id: "abas", label: "Abas travadas", description: "Mostra só o módulo selecionado no menu." },
+    { id: "livre", label: "Rolagem livre", description: "Todos os módulos em uma página contínua." },
+  ];
 
   const activePlan = getPlanRules(planId);
   const settings = [
@@ -69,6 +76,34 @@ export function SystemSettings({ canManageCompanySettings, companyName, onReceip
               </span>
               <strong className="mt-3 block text-sm">{item.label}</strong>
               {theme === item.id ? <Check className="absolute right-3 top-3 text-amber-600" size={17} /> : null}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="theme-surface rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center gap-3">
+          <Rows3 className="theme-accent" size={21} />
+          <div>
+            <h3 className="font-semibold">Navegação entre módulos</h3>
+            <p className="theme-muted text-sm text-slate-600">Escolha como o menu funciona neste dispositivo.</p>
+          </div>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {navigationOptions.map((item) => (
+            <button
+              aria-pressed={navigationMode === item.id}
+              className={`relative rounded-md border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md ${navigationMode === item.id ? "border-amber-400 ring-2 ring-amber-100" : "border-slate-200"}`}
+              key={item.id}
+              onClick={() => {
+                setNavigationMode(item.id);
+                saveNavigationMode(item.id);
+              }}
+              type="button"
+            >
+              <strong className="block text-sm">{item.label}</strong>
+              <span className="theme-muted mt-1 block text-xs text-slate-600">{item.description}</span>
+              {navigationMode === item.id ? <Check className="absolute right-3 top-3 text-amber-600" size={17} /> : null}
             </button>
           ))}
         </div>
