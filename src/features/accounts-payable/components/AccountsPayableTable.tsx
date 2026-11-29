@@ -177,30 +177,28 @@ export function AccountsPayableTable({
                     </div>
                   </td>
                   <td className="px-3 py-4">
-                    <div className="flex w-full flex-col gap-1.5">
+                    <div className="grid grid-cols-3 justify-items-center gap-1">
+                      <button aria-label="Editar conta" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(account)} title={account.status === "Pago" ? "Editar conta paga mediante confirmação da senha" : "Editar esta conta a pagar"} type="button"><Pencil size={16} /></button>
+                      <button aria-label="Excluir lançamento" className="rounded-md border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(account)} title="Excluir somente este lançamento de conta a pagar" type="button"><Trash2 size={16} /></button>
                       <button
-                        aria-label={account.status === "Pago" ? "Conta paga" : "Marcar como pago"}
-                        className={`inline-flex w-full whitespace-nowrap items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed ${account.status === "Pago" ? "border border-emerald-200 bg-emerald-50 text-emerald-700" : "bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500"}`}
+                        aria-label="Dar baixa"
+                        className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                         disabled={account.status === "Pago" || !onMarkPaid}
                         onClick={() => onMarkPaid?.(account.id)}
-                        title={account.status === "Pago" ? "Esta conta já foi paga." : !onMarkPaid ? "Seu perfil não tem permissão para registrar a baixa." : receiptRequiredOnPayment && !account.receiptName && !account.receiptPath ? "Anexe o comprovante antes de registrar a baixa." : "Confirmar que este boleto foi pago e registrar a baixa."}
+                        title={!onMarkPaid ? "Seu perfil não tem permissão para registrar a baixa." : receiptRequiredOnPayment && !account.receiptName && !account.receiptPath ? "Anexe o comprovante antes de registrar a baixa." : "Confirmar que este boleto foi pago e registrar a baixa."}
                         type="button"
                       >
-                        <CheckCircle2 size={14} />
-                        {account.status === "Pago" ? "Pago" : "Pagar"}
+                        <CheckCircle2 size={16} />
                       </button>
-                      <div className="grid grid-cols-4 justify-items-center gap-0.5">
-                      <button aria-label="Editar conta" className="rounded-md border border-slate-200 bg-white p-1 text-slate-700 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(account)} title={account.status === "Pago" ? "Editar conta paga mediante confirmação da senha" : "Editar esta conta a pagar"} type="button"><Pencil size={14} /></button>
-                      <button aria-label="Excluir lançamento" className="rounded-md border border-slate-200 bg-white p-1 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(account)} title="Excluir somente este lançamento de conta a pagar" type="button"><Trash2 size={14} /></button>
-                      <button aria-label="Enviar pelo WhatsApp" className="rounded-md border border-slate-200 bg-white p-1 text-emerald-700 hover:bg-emerald-50" onClick={() => onWhatsApp?.(account)} title="Abrir alerta ou confirmação no WhatsApp" type="button"><MessageCircle size={14} /></button>
+                      <button aria-label="Enviar pelo WhatsApp" className="rounded-md border border-slate-200 bg-white p-1.5 text-emerald-700 hover:bg-emerald-50" onClick={() => onWhatsApp?.(account)} title="Abrir alerta ou confirmação no WhatsApp" type="button"><MessageCircle size={16} /></button>
                       <button
                         aria-label="Anexar comprovante"
-                        className="relative rounded-md border border-slate-200 bg-white p-1 text-slate-700 hover:bg-slate-100"
+                        className="relative rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
                         title="Anexar o comprovante de pagamento desta conta."
                         type="button"
                       >
                         <label className="cursor-pointer">
-                          <Paperclip size={14} />
+                          <Paperclip size={16} />
                           <input
                             className="sr-only"
                             onChange={(event) => {
@@ -211,9 +209,8 @@ export function AccountsPayableTable({
                           />
                         </label>
                       </button>
-                      </div>
-                      {account.receiptUrl ? <a className="text-center text-[11px] font-medium text-emerald-700" href={account.receiptUrl} rel="noreferrer" target="_blank">Comprovante</a> : account.receiptName ? <span className="text-center text-[11px] font-medium text-emerald-700">Comprovante</span> : null}
-                      {account.boletoAttachment?.url ? <a className="text-center text-[11px] font-medium text-cyan-700" href={account.boletoAttachment.url} rel="noreferrer" target="_blank">Boleto {account.installment}</a> : null}
+                      {account.receiptUrl ? <a className="col-span-3 text-center text-[11px] font-medium text-emerald-700" href={account.receiptUrl} rel="noreferrer" target="_blank">Comprovante</a> : account.receiptName ? <span className="col-span-3 text-center text-[11px] font-medium text-emerald-700">Comprovante</span> : null}
+                      {account.boletoAttachment?.url ? <a className="col-span-3 text-center text-[11px] font-medium text-cyan-700" href={account.boletoAttachment.url} rel="noreferrer" target="_blank">Boleto {account.installment}</a> : null}
                     </div>
                   </td>
                 </tr>
