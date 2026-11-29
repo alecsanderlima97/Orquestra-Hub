@@ -3,7 +3,7 @@
 import { Save, X } from "lucide-react";
 import { DEFAULT_SUBSCRIPTION_GRACE_DAYS } from "@/features/billing/subscriptionRules";
 import { plans } from "@/features/plans/planRules";
-import { formatBRL, formatPhone, toTitleCaseBR } from "@/lib/formatters/br";
+import { formatBRL, formatPhone, toTitleCaseBR, toTitleCaseTypingBR } from "@/lib/formatters/br";
 import { CommercialCustomerFields } from "./CommercialCustomerFields";
 import type { PlatformTenant, SubscriptionStatus } from "../services/platformAdminService";
 
@@ -49,7 +49,7 @@ export function PlatformTenantEditForm({ onCancel, onChange, onSave, tenant }: P
             </label>
             <label className="block">
               <span className="text-sm font-medium text-slate-700">Responsável</span>
-              <input className="mt-2 h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-950" onBlur={() => onChange({ contactName: toTitleCaseBR(tenant.contactName || "") })} onChange={(event) => onChange({ contactName: toTitleCaseBR(event.target.value) })} placeholder="Nome do responsável" value={tenant.contactName || ""} />
+              <input className="mt-2 h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-950" onBlur={() => onChange({ contactName: toTitleCaseBR(tenant.contactName || "") })} onChange={(event) => onChange({ contactName: toTitleCaseTypingBR(event.target.value) })} placeholder="Nome do responsável" value={tenant.contactName || ""} />
             </label>
             <label className="block">
               <span className="text-sm font-medium text-slate-700">Telefone/WhatsApp</span>
