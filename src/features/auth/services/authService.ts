@@ -272,6 +272,36 @@ export async function completeGoogleOnboarding(user: AppUser, companyName: strin
   return cacheUser({ ...user, companyName: tenantName, graceDays: normalizeSubscriptionGraceDays(invite.graceDays), name: finalUserName, needsOnboarding: false, nextBillingDate: invite.nextBillingDate || "", planId: plan.id, role, subscriptionStatus, tenantId });
 }
 
+/** Usuário já logado entra em outra empresa com um código de convite de equipe. Os dados de cada empresa continuam separados. */
+export async function joinCompanyWithInvite(user: AppUser, inviteCode: string): Promise<CompanyMembership> {
+  if (!db || !auth?.currentUser || auth.currentUser.uid !== user.id) throw new Error("Sessão expirada. Entre novamente.");
+  const firestore = db;
+  const normalizedInviteCode = inviteCode.trim().toUpperCase();
+  if (!normalizedInviteCode) throw new Error("Informe o código do convite.");
+  const invite = await getInvite(normalizedInviteCode).catch(() => null);
+  if (!invite) throw new Error("Convite inválido, usado ou expirado.");
+  if (inviteCreatesCompany(invite) || !invite.tenantId) throw new Error("Este convite é para criar uma empresa nova. Use \"Criar nova empresa\".");
+  const tenantId = invite.tenantId;
+  const existing = await getDoc(doc(firestore, `userTenants/${user.id}/memberships/${tenantId}`)).catch(() => null);
+  if (existing?.exists()) throw new Error("Você já tem acesso a esta empresa.");
+
+  const tenantName = invite.companyName || "Empresa";
+  const role = invite.role;
+  await runFirebaseStep("Falha ao criar usuário da empresa", () => setDoc(doc(firestore, `${tenantPath(tenantId)}/users/${user.id}`), {
+    consent: { acceptedAt: serverTimestamp(), privacyVersion: "2026-06-15", termsVersion: "2026-06-15" },
+    createdAt: serverTimestamp(),
+    email: user.email,
+    inviteCode: normalizedInviteCode,
+    name: user.name,
+    role,
+    userId: user.id,
+    userType: "admin",
+  }));
+  await runFirebaseStep("Falha ao vincular usuário à empresa", () => setDoc(doc(firestore, `userTenants/${user.id}/memberships/${tenantId}`), { companyName: tenantName, createdAt: serverTimestamp(), inviteCode: normalizedInviteCode, role }));
+  await runFirebaseStep("Falha ao marcar convite como usado", () => consumeInvite(normalizedInviteCode, user.id));
+  return { companyName: tenantName, graceDays: invite.graceDays, nextBillingDate: invite.nextBillingDate || "", planId: invite.planId, role, subscriptionStatus: invite.subscriptionStatus || "ativo", tenantId };
+}
+
 export async function resetPassword(email: string) {
   const response = await fetch("/api/auth/password-reset", { body: JSON.stringify({ email: normalizeEmail(email) }), headers: { "Content-Type": "application/json" }, method: "POST" });
   if (!response.ok) throw new Error((await response.json()).error || "reset-failed");

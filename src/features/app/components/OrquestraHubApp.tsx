@@ -32,7 +32,7 @@ import { isPlatformAdmin } from "@/features/admin/services/platformAdminService"
 import { FinancialAssistant } from "@/features/ai/components/FinancialAssistant";
 import { SubscriptionPaymentPanel } from "@/features/billing/components/SubscriptionPaymentPanel";
 import { LoginScreen } from "@/features/auth/components/LoginScreen";
-import { completeGoogleOnboarding, listenAuth, listUserCompanies, logoutUser, touchTenantPresence, verifyCurrentPassword } from "@/features/auth/services/authService";
+import { completeGoogleOnboarding, joinCompanyWithInvite, listenAuth, listUserCompanies, logoutUser, touchTenantPresence, verifyCurrentPassword } from "@/features/auth/services/authService";
 import type { AppUser } from "@/features/auth/types/authTypes";
 import type { CompanyMembership } from "@/features/auth/types/authTypes";
 import { AuditPanel } from "@/features/audit/components/AuditPanel";
@@ -1395,6 +1395,14 @@ export function OrquestraHubApp() {
     await recordChange(company.tenantId, { ...user, ...company }, "criou", "empresa", company.tenantId);
   }
 
+  async function joinCompany(inviteCode: string) {
+    if (!user || user.id === demoUserId) throw new Error("Indisponível no modo demo.");
+    const company = await joinCompanyWithInvite(user, inviteCode);
+    setCompanies((items) => [...items.filter((item) => item.tenantId !== company.tenantId), company]);
+    activateCompany(company);
+    await recordChange(company.tenantId, { ...user, ...company }, "criou", "acesso via convite", user.id);
+  }
+
   async function importBackup(payload: BackupPayload, mode: BackupRestoreMode, password: string) {
     if (!user || user.id === demoUserId || !canManageUsers(user.role)) throw new Error("Permissão negada.");
     await verifyCurrentPassword(password);
@@ -1727,7 +1735,7 @@ export function OrquestraHubApp() {
           <div className="space-y-5">
             {canManageUsers(user.role) ? <>
               <CollapsibleSettingsBlock defaultOpen description="Gerencie empresas vinculadas e escolha o ambiente ativo." storageKey="settings-companies-open" title="Empresas e ambientes">
-                <CompaniesPanel companies={companies} currentTenantId={user.tenantId} onCreate={addCompany} onSelect={changeCompany} />
+                <CompaniesPanel companies={companies} currentTenantId={user.tenantId} onCreate={addCompany} onJoin={joinCompany} onSelect={changeCompany} />
               </CollapsibleSettingsBlock>
               <CollapsibleSettingsBlock description="Convide usuários e defina quem pode administrar, lançar ou apenas consultar." storageKey="settings-users-open" title="Usuários e permissões">
                 <UsersPanel currentUserId={user.id} invites={invites} onCancelInvite={removeInvite} onDeleteInvites={deleteInvites} onRemoveUser={removeUserAccess} onCreateInvite={generateInvite} onRoleChange={changeUserRole} userLimit={plan.userLimit} users={tenantUsers} />
