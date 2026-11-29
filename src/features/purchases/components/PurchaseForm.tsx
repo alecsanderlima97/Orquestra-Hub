@@ -2,6 +2,7 @@ import { FileText, Paperclip } from "lucide-react";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { SelectField } from "@/components/ui/SelectField";
 import { TextField } from "@/components/ui/TextField";
+import { DocumentAiReader } from "@/features/ai/components/DocumentAiReader";
 import { formatBRL, toTitleCaseBR } from "@/lib/formatters/br";
 
 export type PurchaseFormState = { categoryId: string; dailyInterestAmount: string; dailyInterestPercent: string; description: string; dueDate: string; installmentDueDates: string[]; installments: string; invoiceNumber: string; issueDate: string; lateFeeAmount: string; lateFeePercent: string; protestAfterDays: string; store: string; supplier: string; total: string };
@@ -19,11 +20,12 @@ function buildDueDates(firstDueDate: string, installments: string) {
   return Array.from({ length: count }, (_, index) => addMonthsInput(firstDueDate, index));
 }
 
-export function PurchaseForm({ boletoFiles, categoryError, categoryOptions, error, form, invoiceFile, newCategoryName, onBoletoFilesChange, onCategoryCreate, onChange, onInvoiceFileChange, onNewCategoryNameChange, onSubmit, storeOptions, supplierOptions }: { boletoFiles: Array<File | null>; categoryError?: string; categoryOptions: { id: string; name: string }[]; error?: string; form: PurchaseFormState; invoiceFile: File | null; newCategoryName: string; onBoletoFilesChange: (files: Array<File | null>) => void; onCategoryCreate: () => void; onChange: (form: PurchaseFormState) => void; onInvoiceFileChange: (file: File | null) => void; onNewCategoryNameChange: (value: string) => void; onSubmit: () => void; storeOptions: string[]; supplierOptions: string[] }) {
+export function PurchaseForm({ aiBusy = false, aiMessage, onAiFile, boletoFiles, categoryError, categoryOptions, error, form, invoiceFile, newCategoryName, onBoletoFilesChange, onCategoryCreate, onChange, onInvoiceFileChange, onNewCategoryNameChange, onSubmit, storeOptions, supplierOptions }: { aiBusy?: boolean; aiMessage?: string; onAiFile?: (file: File) => void; boletoFiles: Array<File | null>; categoryError?: string; categoryOptions: { id: string; name: string }[]; error?: string; form: PurchaseFormState; invoiceFile: File | null; newCategoryName: string; onBoletoFilesChange: (files: Array<File | null>) => void; onCategoryCreate: () => void; onChange: (form: PurchaseFormState) => void; onInvoiceFileChange: (file: File | null) => void; onNewCategoryNameChange: (value: string) => void; onSubmit: () => void; storeOptions: string[]; supplierOptions: string[] }) {
   const installmentCount = Math.max(Number(form.installments) || 1, 1);
   const dueDates = Array.from({ length: installmentCount }, (_, index) => form.installmentDueDates[index] || addMonthsInput(form.dueDate, index));
 
   return <form className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+    {onAiFile ? <div className="mb-5"><DocumentAiReader busy={aiBusy} description="Envie a nota fiscal ou o boleto em PDF/foto e a IA preenche número, valor, datas, parcelas e regras de atraso." message={aiMessage} onFile={onAiFile} title="Preencher compra com IA" /></div> : null}
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <SelectField label="Fornecedor" onChange={(supplier) => onChange({ ...form, supplier })} options={supplierOptions} value={form.supplier} />
       <SelectField label="Loja" onChange={(store) => onChange({ ...form, store })} options={storeOptions} value={form.store} />
