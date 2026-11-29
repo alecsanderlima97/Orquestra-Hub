@@ -35,7 +35,7 @@ export function EditModal({
   const [saving, setSaving] = useState(false);
 
   async function handleSave() {
-    if (passwordRequired && !password) {
+    if (passwordRequired && !password.trim()) {
       setError("Informe sua senha de login para editar uma conta paga.");
       return;
     }
@@ -47,8 +47,8 @@ export function EditModal({
     setError("");
     try {
       await onSave(values, password, reason.trim());
-    } catch {
-      setError("Não foi possível salvar. Verifique os dados e a senha informada.");
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message ? cause.message : "Não foi possível salvar. Verifique os dados e tente novamente.");
     } finally {
       setSaving(false);
     }

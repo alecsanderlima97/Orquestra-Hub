@@ -32,7 +32,7 @@ import { isPlatformAdmin } from "@/features/admin/services/platformAdminService"
 import { FinancialAssistant } from "@/features/ai/components/FinancialAssistant";
 import { SubscriptionPaymentPanel } from "@/features/billing/components/SubscriptionPaymentPanel";
 import { LoginScreen } from "@/features/auth/components/LoginScreen";
-import { completeGoogleOnboarding, joinCompanyWithInvite, listenAuth, listUserCompanies, logoutUser, touchTenantPresence, verifyCurrentPassword } from "@/features/auth/services/authService";
+import { completeGoogleOnboarding, currentUserHasPassword, joinCompanyWithInvite, listenAuth, listUserCompanies, logoutUser, touchTenantPresence, verifyCurrentPassword } from "@/features/auth/services/authService";
 import type { AppUser } from "@/features/auth/types/authTypes";
 import type { CompanyMembership } from "@/features/auth/types/authTypes";
 import { AuditPanel } from "@/features/audit/components/AuditPanel";
@@ -1328,7 +1328,9 @@ export function OrquestraHubApp() {
       }
       setEditTarget(null);
       await recordChange(defaultTenantId, user, "editou", editTarget.kind, editTarget.item.id, editAuditDetails);
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/^(Senha incorreta|Confirmação com o Google)/.test(message)) throw error;
       throw new Error("Não foi possível salvar a edição. Verifique sua conexão e tente novamente.");
     }
   }
@@ -1781,7 +1783,7 @@ export function OrquestraHubApp() {
         onConfirm={confirmReceiveAccount}
         saving={receivableReceiveSaving}
       />
-      {editTarget ? <EditModal fields={editFields(editTarget)} onClose={() => setEditTarget(null)} onSave={saveEdit} passwordRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} reasonRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} title={`Editar ${editTarget.kind === "store" ? "loja" : editTarget.kind === "supplier" ? "fornecedor" : editTarget.kind === "purchase" ? "nota" : editTarget.kind === "fixedExpense" ? "despesa fixa" : "conta a pagar"}`} /> : null}
+      {editTarget ? <EditModal fields={editFields(editTarget)} onClose={() => setEditTarget(null)} onSave={saveEdit} passwordRequired={editTarget.kind === "account" && editTarget.item.status === "Pago" && (user?.id === demoUserId || currentUserHasPassword())} reasonRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} title={`Editar ${editTarget.kind === "store" ? "loja" : editTarget.kind === "supplier" ? "fornecedor" : editTarget.kind === "purchase" ? "nota" : editTarget.kind === "fixedExpense" ? "despesa fixa" : "conta a pagar"}`} /> : null}
       {deleteTarget ? <ReasonModal description={`A exclusão será registrada no histórico financeiro. Conta: ${financialAuditDetails(deleteTarget)}`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDeleteAccountPayable} title="Motivo da exclusão" /> : null}
       <ReleaseNotesModal error={releaseNotesError} notes={currentReleaseNotes} onConfirm={confirmReleaseNotes} onDismiss={() => setReleaseNotesOpen(false)} open={releaseNotesOpen} saving={releaseNotesSaving} />
     </AppShell>
