@@ -6,7 +6,7 @@ import { DEFAULT_SUBSCRIPTION_GRACE_DAYS, normalizeSubscriptionGraceDays } from 
 import type { PlanId } from "@/features/plans/planRules";
 import { plans } from "@/features/plans/planRules";
 import { createCommercialInvite } from "@/features/users/services/inviteService";
-import { formatBRL, formatPhone, parseBRL, toTitleCaseBR } from "@/lib/formatters/br";
+import { formatBRL, formatPhone, parseBRL, toTitleCaseBR, toTitleCaseTypingBR } from "@/lib/formatters/br";
 import type { CommercialDocumentType } from "../types/commercialProfile";
 import { CommercialCustomerFields } from "./CommercialCustomerFields";
 import { PlatformTenantEditForm } from "./PlatformTenantEditForm";
@@ -634,7 +634,7 @@ export function PlatformAdminPanel() {
           </button>
         </div>
         <div className="mt-4 grid gap-3 md:grid-cols-4">
-          <input className="h-10 rounded-md border border-slate-300 px-3 text-sm" onBlur={() => setCommercialForm((form) => ({ ...form, contactName: toTitleCaseBR(form.contactName) }))} onChange={(event) => setCommercialForm((form) => ({ ...form, contactName: toTitleCaseBR(event.target.value) }))} placeholder="Responsável pelo contrato" value={commercialForm.contactName} />
+          <input className="h-10 rounded-md border border-slate-300 px-3 text-sm" onBlur={() => setCommercialForm((form) => ({ ...form, contactName: toTitleCaseBR(form.contactName) }))} onChange={(event) => setCommercialForm((form) => ({ ...form, contactName: toTitleCaseTypingBR(event.target.value) }))} placeholder="Responsável pelo contrato" value={commercialForm.contactName} />
           <input className="h-10 rounded-md border border-slate-300 px-3 text-sm" onChange={(event) => setCommercialForm((form) => ({ ...form, contactPhone: formatPhone(event.target.value) }))} placeholder="WhatsApp" value={commercialForm.contactPhone} />
           <input className="h-10 rounded-md border border-slate-300 px-3 text-sm" onChange={(event) => setCommercialForm((form) => ({ ...form, contactEmail: event.target.value.toLowerCase() }))} placeholder="E-mail comercial" type="email" value={commercialForm.contactEmail} />
           <input className="h-10 rounded-md border border-slate-300 px-3 text-sm" onBlur={() => setCommercialForm((form) => ({ ...form, monthlyFee: formatBRL(form.monthlyFee) }))} onChange={(event) => setCommercialForm((form) => ({ ...form, monthlyFee: event.target.value }))} placeholder="Mensalidade" value={commercialForm.monthlyFee} />

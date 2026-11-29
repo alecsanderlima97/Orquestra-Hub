@@ -7,7 +7,7 @@ import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVi
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
 import { SortableHeader, type SortDirection } from "@/components/ui/SortableHeader";
 import type { AccountReceivable, AccountReceivableForm, AccountReceivableStatus } from "../types/accountReceivableTypes";
-import { brCurrencyFormatter, formatBRL, formatDocument, formatPhone, parseBRL, parseDateBR, toTitleCaseBR, todaySaoPaulo } from "@/lib/formatters/br";
+import { brCurrencyFormatter, formatBRL, formatDocument, formatPhone, parseBRL, parseDateBR, toTitleCaseBR, toTitleCaseTypingBR, todaySaoPaulo } from "@/lib/formatters/br";
 
 const statusOptions: AccountReceivableStatus[] = ["A receber", "Recebido parcialmente", "Recebido", "Atrasado", "Cancelado", "Renegociado"];
 const statusStyles: Record<AccountReceivableStatus, string> = {
@@ -104,7 +104,8 @@ export function AccountsReceivablePanel({ accounts, canWrite, categories, catego
     setLocalError("");
     if (!form.payerName.trim() || !form.description.trim() || parseBRL(form.amount) <= 0 || !form.dueDate) { setLocalError("Informe pagador, descrição, valor e vencimento."); return; }
     setSaving(true);
-    try { if (editing && onUpdate) await onUpdate(editing, form); else await onCreate(form); setForm(emptyForm()); setEditing(null); setShowForm(false); } catch (submitError) { setLocalError(submitError instanceof Error ? submitError.message : "Não foi possível salvar o recebimento."); } finally { setSaving(false); }
+    const normalized = { ...form, description: toTitleCaseBR(form.description), payerName: toTitleCaseBR(form.payerName) };
+    try { if (editing && onUpdate) await onUpdate(editing, normalized); else await onCreate(normalized); setForm(emptyForm()); setEditing(null); setShowForm(false); } catch (submitError) { setLocalError(submitError instanceof Error ? submitError.message : "Não foi possível salvar o recebimento."); } finally { setSaving(false); }
   }
   async function createCategory() {
     const name = toTitleCaseBR(newCategoryName.trim());
@@ -133,11 +134,11 @@ export function AccountsReceivablePanel({ accounts, canWrite, categories, catego
     {canWrite ? <div className="flex flex-wrap justify-end gap-2"><button className="inline-flex h-11 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800" onClick={() => { setEditing(null); setForm(emptyForm()); setShowForm((current) => !current); }} type="button">{showForm ? <X size={17} /> : <Plus size={17} />}{showForm ? "Cancelar lançamento" : "Nova conta a receber"}</button><button className="inline-flex h-11 items-center gap-2 rounded-md border border-emerald-700 px-4 text-sm font-semibold text-emerald-800 hover:bg-emerald-50" onClick={exportCsv} type="button"><Download size={17} />Exportar</button></div> : null}
     {showForm ? <CollapsiblePanel defaultOpen description={editing ? "Atualize os dados deste recebimento." : "Cadastre uma entrada sem criar estoque, pedido ou venda."} eyebrow="Lançamento" storageKey="accounts-receivable-form-open" title={editing ? "Editar conta a receber" : "Nova conta a receber"}>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Field label="Origem/Pagador" value={form.payerName} onChange={(value) => updateForm({ payerName: toTitleCaseBR(value) })} />
+        <Field label="Origem/Pagador" value={form.payerName} onChange={(value) => updateForm({ payerName: toTitleCaseTypingBR(value) })} />
         <Field label="CPF/CNPJ (opcional)" value={form.payerDocument} onChange={(value) => updateForm({ payerDocument: formatDocument(value) })} />
         <Field label="E-mail (opcional)" value={form.payerEmail} onChange={(value) => updateForm({ payerEmail: value })} type="email" />
         <Field label="Telefone (opcional)" value={form.payerPhone} onChange={(value) => updateForm({ payerPhone: formatPhone(value) })} />
-        <Field label="Descrição" value={form.description} onChange={(value) => updateForm({ description: toTitleCaseBR(value) })} />
+        <Field label="Descrição" value={form.description} onChange={(value) => updateForm({ description: toTitleCaseTypingBR(value) })} />
         <Field label="Número do documento" value={form.invoiceNumber} onChange={(value) => updateForm({ invoiceNumber: value })} />
         <Field label="Valor total" value={form.amount} onChange={(value) => updateForm({ amount: formatBRL(value) })} />
         <Select label="Categoria" value={form.categoryName} options={["", ...categories]} onChange={(value) => updateForm({ categoryName: value })} />
