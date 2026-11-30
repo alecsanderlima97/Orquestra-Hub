@@ -32,7 +32,8 @@ function rowStyle(account: AccountPayable) {
 }
 
 function parsePercent(value?: string) {
-  return Number(String(value || "0").replace(",", ".")) / 100;
+  const number = Number(String(value || "0").replace(/[^\d,.-]/g, "").replace(",", "."));
+  return Number.isFinite(number) ? number / 100 : 0;
 }
 
 function overdueDays(account: AccountPayable) {
