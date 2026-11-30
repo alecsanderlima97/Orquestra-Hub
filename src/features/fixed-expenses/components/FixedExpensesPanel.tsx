@@ -102,7 +102,29 @@ export function FixedExpensesPanel({
         </div>
       ) : null}
       <div className={showAll && expenses.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto pr-1" : ""}>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm sm:hidden">
+          {visibleExpenses.map((item) => (
+            <article className="px-3 py-2.5" key={item.id}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-semibold text-slate-950">{item.name}<span className="ml-1.5 inline-block rounded border border-cyan-200 bg-cyan-50 px-1.5 py-px align-middle text-[10px] font-semibold text-cyan-800">{item.category}</span></h3>
+                  <p className="mt-0.5 truncate text-xs text-slate-500">Dia {item.dueDay} · {[item.payee, item.store].filter(Boolean).join(" · ")}</p>
+                </div>
+                <span className="shrink-0 text-sm font-semibold text-slate-950">{item.amount}</span>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1 text-[11px] text-amber-800"><Bell size={12} />Alerta {item.alertDays} dia(s) antes</span>
+                {canWrite ? (
+                  <div className="flex gap-1.5">
+                    <button aria-label="Editar despesa fixa" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(item)} title="Editar esta despesa fixa" type="button"><Pencil size={15} /></button>
+                    <button aria-label="Excluir recorrência" className="rounded-md border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(item)} title="Excluir esta recorrência sem apagar lançamentos antigos" type="button"><Trash2 size={15} /></button>
+                  </div>
+                ) : null}
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="hidden gap-3 sm:grid md:grid-cols-2 xl:grid-cols-3">
           {visibleExpenses.map((item) => (
         <article className="motion-card rounded-lg border border-slate-200 bg-white p-5 shadow-sm" key={item.id}>
             <div className="flex justify-between gap-3">
