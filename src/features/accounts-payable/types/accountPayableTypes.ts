@@ -25,4 +25,6 @@ export type AccountPayable = {
   status: "Aberto" | "Pago" | "Atrasado";
   fixedExpenseId?: string;
   referenceMonth?: string;
+  /** Conta prevista de despesa fixa (só visualização, não salva). */
+  projected?: boolean;
 };

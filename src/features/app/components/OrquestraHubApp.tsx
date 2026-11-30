@@ -15,8 +15,9 @@ import { TextField } from "@/components/ui/TextField";
 import { CollapsiblePanel } from "@/components/ui/CollapsiblePanel";
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
 import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
-import { AccountsPayableFilters, matchesMonthFilter, monthFilterAll, monthOptionsFromAccounts } from "@/features/accounts-payable/components/AccountsPayableFilters";
+import { AccountsPayableFilters, matchesMonthFilter, monthFilterAll, monthFilterThisMonth, monthOptionsFromAccounts } from "@/features/accounts-payable/components/AccountsPayableFilters";
 import type { AccountFilters } from "@/features/accounts-payable/components/AccountsPayableFilters";
+import { projectFixedExpenseAccounts } from "@/features/accounts-payable/utils/fixedExpenseProjection";
 import { AccountsPayableExport } from "@/features/accounts-payable/components/AccountsPayableExport";
 import { AccountsPayableSummary } from "@/features/accounts-payable/components/AccountsPayableSummary";
 import type { AccountsPayableSummaryItem } from "@/features/accounts-payable/components/AccountsPayableSummary";
@@ -199,6 +200,13 @@ function fixedExpenseAccountForMonth(expense: FixedExpense, referenceDate = toda
   };
 }
 
+/** Formulário de compra em branco (data de hoje, 1 parcela). Loja/fornecedor são mantidos por quem chama. */
+function emptyPurchaseForm(store = "", supplier = ""): PurchaseFormState {
+  const today = todaySaoPaulo();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  return { categoryId: "", dailyInterestAmount: "R$ 0,00", dailyInterestPercent: "", description: "", dueDate: iso, installmentDueDates: [iso], installments: "1", invoiceNumber: "", issueDate: iso, lateFeeAmount: "R$ 0,00", lateFeePercent: "", protestAfterDays: "", store, supplier, total: "R$ 0,00" };
+}
+
 function sameName(a: string, b: string) {
   return a.trim().toLocaleLowerCase("pt-BR") === b.trim().toLocaleLowerCase("pt-BR");
 }
@@ -296,23 +304,7 @@ export function OrquestraHubApp() {
   const [subscriptionPixOpen, setSubscriptionPixOpen] = useState(false);
   const [subscriptionPromptDismissedKey, setSubscriptionPromptDismissedKey] = useState("");
   const [newPurchaseCategoryName, setNewPurchaseCategoryName] = useState("");
-  const [purchaseForm, setPurchaseForm] = useState<PurchaseFormState>({
-    categoryId: "",
-    dailyInterestAmount: "R$ 0,00",
-    dailyInterestPercent: "",
-    description: "",
-    dueDate: "2026-06-10",
-    installmentDueDates: ["2026-06-10", "2026-07-10", "2026-08-10"],
-    installments: "3",
-    invoiceNumber: "NF 1003",
-    issueDate: "2026-06-08",
-    lateFeeAmount: "R$ 0,00",
-    lateFeePercent: "",
-    protestAfterDays: "",
-    store: "Loja de Baixo",
-    supplier: "Mister Multimarcas",
-    total: "R$ 15.000,00",
-  });
+  const [purchaseForm, setPurchaseForm] = useState<PurchaseFormState>(() => emptyPurchaseForm());
 
   useEffect(() => {
     const accessTimeout = window.setTimeout(() => setAuthChecked(true), 9000);
@@ -487,7 +479,11 @@ export function OrquestraHubApp() {
   const visibleStoreOpenSummary = showAllStoreSummary ? storeOpenSummary : storeOpenSummary.slice(0, DEFAULT_LIST_LIMIT);
   const overdueTotal = accountList.filter((item) => item.status !== "Pago" && accountDueTime(item.dueDate) < todayTime).reduce((total, item) => total + parseMoney(item.amount), 0);
   const financialAlerts = buildFinancialAlerts(accountList, fixedExpenses);
-  const filteredAccounts = accountList
+  const projectedFixedAccounts = useMemo(() => projectFixedExpenseAccounts(fixedExpenses, accountList, todaySaoPaulo()), [fixedExpenses, accountList]);
+  // Previstas só entram quando a pessoa olha para meses futuros (Próximos meses ou um mês específico).
+  const showProjected = accountFilters.month !== monthFilterAll && accountFilters.month !== monthFilterThisMonth;
+  const accountsInView = useMemo(() => (showProjected ? accountList.concat(projectedFixedAccounts) : accountList), [showProjected, accountList, projectedFixedAccounts]);
+  const filteredAccounts = accountsInView
     .filter((account) => {
       const statusMatch = accountFilters.status === "Todos" || account.status === accountFilters.status;
       const storeMatch = accountFilters.store === "Todas" || account.store === accountFilters.store;
@@ -496,10 +492,13 @@ export function OrquestraHubApp() {
       return statusMatch && storeMatch && supplierMatch && monthMatch;
     })
     .toSorted((a, b) => compareDateBR(a.dueDate, b.dueDate));
-  const filteredOpenTotal = filteredAccounts.filter((item) => item.status === "Aberto").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredPaidTotal = filteredAccounts.filter((item) => item.status === "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredOverdueTotal = filteredAccounts.filter((item) => item.status === "Atrasado").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredTotal = filteredAccounts.reduce((total, item) => total + parseMoney(item.amount), 0);
+  // Totais e exportação usam só contas reais: as previstas (despesas fixas futuras) não somam para não duplicar.
+  const realFilteredAccounts = filteredAccounts.filter((item) => !item.projected);
+  const projectedFilteredTotal = filteredAccounts.filter((item) => item.projected).reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredOpenTotal = realFilteredAccounts.filter((item) => item.status === "Aberto").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredPaidTotal = realFilteredAccounts.filter((item) => item.status === "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredOverdueTotal = realFilteredAccounts.filter((item) => item.status === "Atrasado").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredTotal = realFilteredAccounts.reduce((total, item) => total + parseMoney(item.amount), 0);
   const filteredSuppliers = supplierList.filter((supplier) => {
     const search = supplierSearch.toLocaleLowerCase("pt-BR").trim();
     if (!search) return true;
@@ -525,12 +524,12 @@ export function OrquestraHubApp() {
   );
   const accountSummary = useMemo<AccountsPayableSummaryItem[]>(
     () => [
-      { helper: "Resultado da busca atual", label: "Total filtrado", value: money.format(filteredTotal) },
-      { helper: `${filteredAccounts.length} boleto(s)`, label: "Quantidade", value: String(filteredAccounts.length) },
+      { helper: projectedFilteredTotal > 0 ? `Contas lançadas · fixas previstas à parte: ${money.format(projectedFilteredTotal)}` : "Resultado da busca atual", label: "Total filtrado", value: money.format(filteredTotal) },
+      { helper: `${realFilteredAccounts.length} boleto(s)`, label: "Quantidade", value: String(realFilteredAccounts.length) },
       { helper: "Ainda pendente", label: "Em aberto", value: money.format(filteredOpenTotal) },
       { helper: `Pago: ${money.format(filteredPaidTotal)}`, label: "Atrasado", value: money.format(filteredOverdueTotal) },
     ],
-    [filteredAccounts.length, filteredOpenTotal, filteredOverdueTotal, filteredPaidTotal, filteredTotal],
+    [realFilteredAccounts.length, filteredOpenTotal, filteredOverdueTotal, filteredPaidTotal, filteredTotal, projectedFilteredTotal],
   );
 
   const backupData = { accounts: accountList, accountsReceivable: accountReceivableList, auditLogs, financialCategories, fixedExpenses, purchases: purchaseList, settings: { receiptRequiredOnPayment }, stores: storeList, suppliers: supplierList };
@@ -878,7 +877,8 @@ export function OrquestraHubApp() {
       ]);
       setInvoiceFile(null);
       setBoletoFiles([]);
-      setPurchaseForm((form) => ({ ...form, categoryId: "" }));
+      setPurchaseForm((form) => emptyPurchaseForm(form.store, form.supplier));
+      setPurchaseAssistMessage("");
       setFormErrors((errors) => ({ ...errors, purchase: attachmentError ? "Compra salva. Alguns anexos não foram enviados; tente anexar novamente pela nota." : "" }));
       if (attachmentError) return;
     } catch {
@@ -1406,7 +1406,7 @@ export function OrquestraHubApp() {
 
   function exportFilteredAccounts() {
     const header = ["Fornecedor", "Categoria", "Loja", "Parcela", "Vencimento", "Valor", "Status", "Pago em", "Comprovante"];
-    const rows = filteredAccounts.map((account) => [
+    const rows = realFilteredAccounts.map((account) => [
       account.supplier,
       account.categoryName || "",
       account.store,
@@ -1832,7 +1832,7 @@ export function OrquestraHubApp() {
         <Section description="Controle vencimento, baixa e status." id="contas-a-pagar" title="Contas a pagar">
           <AccountsPayableFilters
             filters={accountFilters}
-            monthOptions={monthOptionsFromAccounts(accountList.map((account) => account.dueDate))}
+            monthOptions={monthOptionsFromAccounts([...accountList, ...projectedFixedAccounts].map((account) => account.dueDate))}
             onChange={setAccountFilters}
             storeOptions={storeList.map((store) => store.name)}
             supplierOptions={supplierList.map((supplier) => supplier.name)}

@@ -6,6 +6,7 @@ import { brCurrencyFormatter, formatFirebaseDateTime, parseBRL, parseDateBR, tod
 import type { AccountPayable } from "../types/accountPayableTypes";
 
 const ACCOUNTS_LIST_LIMIT = 20;
+const projectedStyle = "border border-dashed border-cyan-300 bg-cyan-50 text-cyan-800";
 
 const statusStyles: Record<AccountPayable["status"], string> = {
   Aberto: "bg-amber-100 text-amber-800",
@@ -96,17 +97,17 @@ export function AccountsPayableTable({
             <article className={`px-3 py-2.5 ${rowStyle(account)}`} key={account.id}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="truncate text-sm font-semibold text-slate-950">{account.supplier}</h3>
+                  <h3 className="truncate text-sm font-semibold text-slate-950">{account.supplier}{account.fixedExpenseId ? <span className="ml-1.5 inline-block rounded border border-cyan-200 bg-cyan-50 px-1.5 py-px align-middle text-[10px] font-semibold text-cyan-800" title="Conta gerada por despesa fixa">Fixa</span> : null}</h3>
                   <p className="mt-0.5 truncate text-xs text-slate-500">{account.dueDate}{label ? <span className="font-semibold text-rose-700"> · {label}</span> : null} · {account.installment}{account.store ? ` · ${account.store}` : ""}{account.invoiceNumber ? ` · ${account.invoiceNumber}` : ""}</p>
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-semibold text-slate-950">{account.amount}</p>
-                  <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusStyles[account.status]}`}>{account.status}</span>
+                  <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${account.projected ? projectedStyle : statusStyles[account.status]}`}>{account.projected ? "Prevista" : account.status}</span>
                 </div>
               </div>
               {charges > 0 ? <p className="mt-1 text-[11px] font-semibold text-rose-700">Juros/mora {brCurrencyFormatter.format(charges)} · Total {brCurrencyFormatter.format(parseBRL(account.amount) + charges)}{days && account.protestAfterDays ? ` · Protesto após ${account.protestAfterDays} dia(s)` : ""}</p> : null}
               {account.paidAt ? <p className="mt-1 text-[11px] text-slate-500">Pago em {formatFirebaseDateTime(account.paidAt)}</p> : null}
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {account.projected ? <p className="mt-1.5 text-[11px] text-slate-500">Despesa fixa prevista. Vira conta a pagar no mês do vencimento.</p> : <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <button aria-label="Editar conta" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(account)} title="Editar esta conta a pagar" type="button"><Pencil size={15} /></button>
                 <button aria-label="Excluir lançamento" className="rounded-md border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(account)} title="Excluir somente este lançamento de conta a pagar" type="button"><Trash2 size={15} /></button>
                 {account.status === "Pago" && onUndoPaid ? <button aria-label="Desfazer baixa" className="rounded-md border border-slate-200 bg-white p-1.5 text-amber-700 hover:bg-amber-50" onClick={() => onUndoPaid(account)} title="Desfazer a baixa (pagamento registrado por engano)" type="button"><RotateCcw size={15} /></button> : <button aria-label="Dar baixa" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50" disabled={account.status === "Pago" || !onMarkPaid} onClick={() => onMarkPaid?.(account.id)} title={!onMarkPaid ? "Seu perfil não tem permissão para registrar a baixa." : receiptRequiredOnPayment && !account.receiptName && !account.receiptPath ? "Anexe o comprovante antes de registrar a baixa." : "Confirmar que este boleto foi pago e registrar a baixa."} type="button"><CheckCircle2 size={15} /></button>}
@@ -114,7 +115,7 @@ export function AccountsPayableTable({
                 <label aria-label="Anexar comprovante" className="cursor-pointer rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100" title="Anexar o comprovante de pagamento desta conta."><Paperclip size={15} /><input className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) onReceiptSelected?.(account.id, file); event.target.value = ""; }} type="file" /></label>
                 {account.receiptUrl ? <a className="rounded-md border border-emerald-100 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700" href={account.receiptUrl} rel="noreferrer" target="_blank">Comprovante</a> : account.receiptName ? <span className="rounded-md border border-emerald-100 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">Comprovante</span> : null}
                 {account.boletoAttachment?.url ? <a className="rounded-md border border-cyan-100 bg-cyan-50 px-2 py-1 text-[11px] font-semibold text-cyan-700" href={account.boletoAttachment.url} rel="noreferrer" target="_blank">Boleto {account.installment}</a> : null}
-              </div>
+              </div>}
             </article>
           );
         }) : <p className="px-2 py-8 text-center text-sm text-slate-500">Nenhuma conta encontrada com os filtros selecionados.</p>}
@@ -145,7 +146,7 @@ export function AccountsPayableTable({
               return (
                 <tr className={rowStyle(account)} key={account.id}>
                   <td className="px-3 py-4 font-medium text-slate-950">{account.invoiceNumber || "Sem nota"}</td>
-                  <td className="px-3 py-4 font-medium text-slate-950">{account.supplier}</td>
+                  <td className="px-3 py-4 font-medium text-slate-950">{account.supplier}{account.fixedExpenseId ? <span className="ml-1.5 inline-block rounded border border-cyan-200 bg-cyan-50 px-1.5 py-px align-middle text-[10px] font-semibold text-cyan-800" title="Conta gerada por despesa fixa">Fixa</span> : null}</td>
                   <td className="px-3 py-4 text-slate-700">
                     {account.categoryName ? <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: account.categoryColor || "#0891b2" }} /><span className="truncate">{account.categoryName}</span></span> : <span className="text-xs text-slate-400">Sem categoria</span>}
                   </td>
@@ -172,14 +173,14 @@ export function AccountsPayableTable({
                   </td>
                   <td className="px-3 py-4">
                     <div className="flex flex-col gap-1">
-                      <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[account.status]}`}>
-                        {account.status}
+                      <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${account.projected ? projectedStyle : statusStyles[account.status]}`}>
+                        {account.projected ? "Prevista" : account.status}
                       </span>
                       {account.paidAt ? <span className="text-xs text-slate-500">Pago em {formatFirebaseDateTime(account.paidAt)}</span> : null}
                     </div>
                   </td>
                   <td className="px-3 py-4">
-                    <div className="grid grid-cols-3 justify-items-center gap-1">
+                    {account.projected ? <span className="block text-center text-xs text-slate-500">Prevista</span> : <div className="grid grid-cols-3 justify-items-center gap-1">
                       <button aria-label="Editar conta" className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-amber-50 hover:text-amber-800" onClick={() => onEdit?.(account)} title={account.status === "Pago" ? "Editar conta paga mediante confirmação da senha" : "Editar esta conta a pagar"} type="button"><Pencil size={16} /></button>
                       <button aria-label="Excluir lançamento" className="rounded-md border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => onDelete?.(account)} title="Excluir somente este lançamento de conta a pagar" type="button"><Trash2 size={16} /></button>
                       {account.status === "Pago" && onUndoPaid ? (
@@ -217,7 +218,7 @@ export function AccountsPayableTable({
                       </button>
                       {account.receiptUrl ? <a className="col-span-3 text-center text-[11px] font-medium text-emerald-700" href={account.receiptUrl} rel="noreferrer" target="_blank">Comprovante</a> : account.receiptName ? <span className="col-span-3 text-center text-[11px] font-medium text-emerald-700">Comprovante</span> : null}
                       {account.boletoAttachment?.url ? <a className="col-span-3 text-center text-[11px] font-medium text-cyan-700" href={account.boletoAttachment.url} rel="noreferrer" target="_blank">Boleto {account.installment}</a> : null}
-                    </div>
+                    </div>}
                   </td>
                 </tr>
               );
