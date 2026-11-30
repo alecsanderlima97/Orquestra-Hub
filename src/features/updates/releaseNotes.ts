@@ -15,17 +15,18 @@ export type ReleaseNotes = {
 
 // Troque o id sempre que uma nova versão relevante for publicada.
 export const currentReleaseNotes: ReleaseNotes = {
-  id: "2026-11-03-contas-a-receber",
-  intro: "O Orquestra Hub agora possui um módulo separado para registrar e acompanhar valores a receber.",
+  id: "2026-11-30-relatorios-ia",
+  intro: "Nova aba de Relatórios com gráficos, leitura de documentos por IA e telas mais práticas no celular.",
   items: [
-    { description: "Cadastre pagadores, categorias, documentos, lojas, parcelas e vencimentos individuais.", title: "Novo módulo de recebimentos" },
-    { description: "Registre recebimentos parciais ou totais com data, forma recebida e conta destino.", title: "Baixa detalhada" },
-    { description: "Acompanhe vencidos e próximos vencimentos em uma área de alertas compacta.", title: "Alertas financeiros" },
-    { description: "Use filtros por categoria, período, loja e status, além da exportação do módulo.", title: "Filtros e relatórios" },
-    { description: "Os recebimentos entram no backup, na auditoria e no comparativo entre valores recebidos e pagos.", title: "Histórico e comparação" },
+    { description: "Gráficos mês a mês, ranking por categoria, fornecedor e loja, comparativo recebido x pago e previsão de vencimentos em 7, 15, 30 dias, meses e 1 ano.", title: "Aba Relatórios com gráficos" },
+    { description: "Filtre o que foi pago, a pagar ou recebido por fornecedor, loja, categoria e período, e exporte em planilha.", title: "Consulta e exportação" },
+    { description: "Envie nota fiscal, boleto ou cartão CNPJ e a IA preenche o cadastro. O CNPJ também busca os dados da empresa sozinho.", title: "Leitura de documentos por IA" },
+    { description: "Fornecedores, Contas a pagar, Contas a receber e Despesas fixas ganharam um resumo com ranking e valores por prazo.", title: "Resumo em cada aba" },
+    { description: "Despesas fixas aparecem como previstas nos próximos meses, sem somar nos totais até virarem conta.", title: "Despesas fixas previstas" },
+    { description: "Listas mais compactas no celular, filtros de 7, 15 e 30 dias e opção de desfazer uma baixa.", title: "Mais praticidade" },
   ],
-  publishedAt: "03/11/2026",
-  releaseLabel: "Contas a receber",
+  publishedAt: "30/11/2026",
+  releaseLabel: "Relatórios e IA",
   title: "Novidades do Orquestra Hub",
-  version: "0.2.7",
+  version: "0.3.0",
 };
