@@ -5,7 +5,7 @@ import { firebaseAdmin } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
 
-const platformAdminEmail = "orquestracs@gmail.com";
+import { isPlatformAdminEmail } from "@/lib/platformAdmins";
 
 type SyncClient = {
   externalCustomerId: string;
@@ -36,7 +36,7 @@ async function authorizePlatformAdmin(request: Request) {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!admin || !token) return null;
   const decoded = await admin.auth.verifyIdToken(token);
-  if (String(decoded.email || "").trim().toLowerCase() !== platformAdminEmail) return null;
+  if (!isPlatformAdminEmail(decoded.email, decoded.email_verified === true)) return null;
   return admin;
 }
 
