@@ -1,4 +1,4 @@
-import { QuickSort, quickSortToSort, sortToQuickSort } from "@/components/ui/QuickSort";
+import { applyQuickSort, QuickSort, type QuickSortValue } from "@/components/ui/QuickSort";
 import { FileText, Paperclip, Pencil, Trash2, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
@@ -36,19 +36,20 @@ type PurchaseSortKey = "description" | "installments" | "invoiceNumber" | "issue
 export function PurchasesTable({ missingInstallmentIds, onDelete, onDeleteBoleto, onDeleteInvoice, onEdit, onGenerateInstallments, onReplaceInvoice, purchases }: Props) {
   const canManage = Boolean(onEdit);
   const [sort, setSort] = useState<{ direction: SortDirection; key: PurchaseSortKey }>({ direction: "desc", key: "issueDate" });
-  const orderedPurchases = useMemo(() => purchases.toSorted((a, b) => {
+  const [quick, setQuick] = useState<QuickSortValue | null>("near");
+  const orderedPurchases = useMemo(() => quick ? applyQuickSort(purchases, quick, (item) => parseDateBR(item.issueDate).getTime(), (item) => parseBRL(item.total)) : purchases.toSorted((a, b) => {
     const left = sort.key === "total" ? parseBRL(a.total) : sort.key === "issueDate" ? parseDateBR(a.issueDate).getTime() : a[sort.key];
     const right = sort.key === "total" ? parseBRL(b.total) : sort.key === "issueDate" ? parseDateBR(b.issueDate).getTime() : b[sort.key];
     const comparison = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), "pt-BR", { numeric: true, sensitivity: "base" });
     return sort.direction === "asc" ? comparison : -comparison;
-  }), [purchases, sort]);
+  }), [purchases, quick, sort]);
   const [showAll, setShowAll] = useState(false);
   const visiblePurchases = showAll ? orderedPurchases : orderedPurchases.slice(0, DEFAULT_LIST_LIMIT);
-  const requestSort = (key: PurchaseSortKey) => setSort((current) => ({ direction: current.key === key && current.direction === "asc" ? "desc" : "asc", key }));
+  const requestSort = (key: PurchaseSortKey) => { setQuick(null); setSort((current) => ({ direction: current.key === key && current.direction === "asc" ? "desc" : "asc", key })); };
 
   return (
     <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-200 px-3 py-3 sm:px-5"><h3 className="text-base font-semibold text-slate-950">Notas lançadas</h3><QuickSort className="mt-2" onChange={(value) => setSort(quickSortToSort(value, "issueDate", "total"))} value={sortToQuickSort(sort, "issueDate", "total")} /></div>
+      <div className="border-b border-slate-200 px-3 py-3 sm:px-5"><h3 className="text-base font-semibold text-slate-950">Notas lançadas</h3><QuickSort className="mt-2" onChange={setQuick} value={quick} /></div>
       <div className={`divide-y divide-slate-100 lg:hidden ${showAll && orderedPurchases.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
         {orderedPurchases.length ? visiblePurchases.map((purchase) => (
           <article className="px-3 py-2.5" key={purchase.id}>

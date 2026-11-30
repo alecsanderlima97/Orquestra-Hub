@@ -1,4 +1,4 @@
-import { QuickSort, quickSortToSort, sortToQuickSort } from "@/components/ui/QuickSort";
+import { applyQuickSort, QuickSort, type QuickSortValue } from "@/components/ui/QuickSort";
 import { CheckCircle2, MessageCircle, Paperclip, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
@@ -75,21 +75,24 @@ export function AccountsPayableTable({
   onWhatsApp?: (account: AccountPayable) => void;
 }) {
   const [sort, setSort] = useState<{ direction: SortDirection; key: AccountSortKey }>({ direction: "asc", key: "dueDate" });
-  const orderedAccounts = useMemo(() => accounts.toSorted((a, b) => {
+  const [quick, setQuick] = useState<QuickSortValue | null>("near");
+  const orderedAccounts = useMemo(() => quick ? applyQuickSort(accounts, quick, (item) => parseDateBR(item.dueDate).getTime(), (item) => parseBRL(item.amount))
+    // Ordenando por data, contas pagas vão para o fim para não esconder as próximas a pagar.
+    .toSorted((a, b) => (quick === "near" || quick === "far") && (a.status === "Pago") !== (b.status === "Pago") ? (a.status === "Pago" ? 1 : -1) : 0) : accounts.toSorted((a, b) => {
     // Na ordem padrão por vencimento, contas pagas vão para o fim para não esconder as próximas a pagar.
     if (sort.key === "dueDate" && (a.status === "Pago") !== (b.status === "Pago")) return a.status === "Pago" ? 1 : -1;
     const left = sort.key === "amount" ? parseBRL(a.amount) : sort.key === "dueDate" ? parseDateBR(a.dueDate).getTime() : (a[sort.key] || "");
     const right = sort.key === "amount" ? parseBRL(b.amount) : sort.key === "dueDate" ? parseDateBR(b.dueDate).getTime() : (b[sort.key] || "");
     const comparison = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), "pt-BR", { numeric: true, sensitivity: "base" });
     return sort.direction === "asc" ? comparison : -comparison;
-  }), [accounts, sort]);
+  }), [accounts, quick, sort]);
   const [showAll, setShowAll] = useState(false);
   const visibleAccounts = showAll ? orderedAccounts : orderedAccounts.slice(0, ACCOUNTS_LIST_LIMIT);
-  const requestSort = (key: AccountSortKey) => setSort((current) => ({ direction: current.key === key && current.direction === "asc" ? "desc" : "asc", key }));
+  const requestSort = (key: AccountSortKey) => { setQuick(null); setSort((current) => ({ direction: current.key === key && current.direction === "asc" ? "desc" : "asc", key })); };
 
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 px-3 py-2"><QuickSort onChange={(value) => setSort(quickSortToSort(value, "dueDate", "amount"))} value={sortToQuickSort(sort, "dueDate", "amount")} /></div>
+      <div className="border-b border-slate-100 px-3 py-2"><QuickSort onChange={setQuick} value={quick} /></div>
       <div className={`divide-y divide-slate-100 lg:hidden ${showAll && orderedAccounts.length > ACCOUNTS_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
         {orderedAccounts.length ? visibleAccounts.map((account) => {
           const label = dueLabel(account);

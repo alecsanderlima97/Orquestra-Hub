@@ -1,6 +1,6 @@
 "use client";
 
-import { QuickSort, type QuickSortValue } from "@/components/ui/QuickSort";
+import { applyQuickSort, QuickSort, type QuickSortValue } from "@/components/ui/QuickSort";
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
@@ -287,7 +287,7 @@ function Consulta({ entries, today }: { entries: ReportEntry[]; today: Date }) {
   const [party, setParty] = useState("Todos");
   const [store, setStore] = useState("Todas");
   const [category, setCategory] = useState("Todas");
-  const [order, setOrder] = useState<QuickSortValue>("recent");
+  const [order, setOrder] = useState<QuickSortValue>("near");
   const options = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const parties = options(entries.map((entry) => entry.party));
   const stores = options(entries.map((entry) => entry.store));
@@ -298,17 +298,13 @@ function Consulta({ entries, today }: { entries: ReportEntry[]; today: Date }) {
   const from = fromInput(start) || new Date(0);
   const to = fromInput(end, true) || new Date(8640000000000000);
   const result = (() => {
-    return entries
+    return applyQuickSort(entries
       .filter((entry) => inRange(entry.date, from, to))
       .filter((entry) => kind === "Todos" || entry.kind === kind)
       .filter((entry) => origin === "Todas" || entry.origin === origin)
       .filter((entry) => party === "Todos" || entry.party === party)
       .filter((entry) => store === "Todas" || entry.store === store)
-      .filter((entry) => category === "Todas" || entry.category === category)
-      .toSorted((a, b) => {
-        if (order === "high" || order === "low") return order === "high" ? b.amount - a.amount : a.amount - b.amount;
-        return order === "recent" ? b.date.getTime() - a.date.getTime() : a.date.getTime() - b.date.getTime();
-      });
+      .filter((entry) => category === "Todas" || entry.category === category), order, (entry) => entry.date.getTime(), (entry) => entry.amount);
   })();
   const totalValue = result.reduce((sum, entry) => sum + entry.amount, 0);
 
