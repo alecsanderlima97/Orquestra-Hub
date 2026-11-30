@@ -1,5 +1,6 @@
 "use client";
 
+import { FixedExpensesSummary, PayablesSummary, ReceivablesSummary, SuppliersSummary } from "@/features/reports/components/TabSummaries";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { extractDocument } from "@/features/ai/services/documentExtractionService";
 import { DocumentAiReader } from "@/features/ai/components/DocumentAiReader";
@@ -1750,6 +1751,7 @@ export function OrquestraHubApp() {
         </Section>
 
         <Section description="Cadastro central de fornecedores." id="fornecedores" title="Fornecedores">
+          <SuppliersSummary accounts={accountList} purchases={purchaseList} />
           {canWrite ? <div className="mb-4 flex justify-end"><button className="inline-flex h-11 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800" onClick={() => setShowSupplierForm((visible) => !visible)} type="button">{showSupplierForm ? <X size={18} /> : <Plus size={18} />}{showSupplierForm ? "Cancelar cadastro" : "Cadastrar novo fornecedor"}</button></div> : null}
           {showSupplierForm ? <div className="mb-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-4">
             <div className="md:col-span-4"><DocumentAiReader busy={supplierAssistBusy} description="Envie nota fiscal, boleto ou cartão CNPJ do fornecedor e a IA preenche o cadastro." message={supplierAssistMessage} onFile={(file) => void readSupplierDocument(file)} title="Ler documento com IA" /></div>
@@ -1838,6 +1840,7 @@ export function OrquestraHubApp() {
             supplierOptions={supplierList.map((supplier) => supplier.name)}
           />
           <AccountsPayableSummary items={accountSummary} />
+          <PayablesSummary accounts={accountList} projected={projectedFixedAccounts} />
           <AccountsPayableExport onExport={exportFilteredAccounts} />
           <AccountsPayableTable
             accounts={filteredAccounts}
@@ -1852,6 +1855,7 @@ export function OrquestraHubApp() {
         </Section>
 
         <Section description="Controle entradas, parcelas, recebimentos e baixas sem alterar Contas a pagar." id="contas-a-receber" title="Contas a receber">
+          <ReceivablesSummary receivables={accountReceivableList} />
           <AccountsReceivablePanel
             accounts={accountReceivableList}
             canWrite={canWrite}
@@ -1869,6 +1873,7 @@ export function OrquestraHubApp() {
         </Section>
 
         <Section description="Cadastre despesas recorrentes e gere automaticamente a conta do mês com antecedência de alerta." id="despesas-fixas" title="Despesas fixas">
+          <FixedExpensesSummary accounts={accountList} expenses={fixedExpenses.filter((expense) => expense.active !== false)} />
           <FixedExpensesPanel canWrite={canWrite} error={formErrors.fixedExpense} expenses={fixedExpenses.filter((expense) => expense.active !== false)} form={fixedExpenseForm} onChange={setFixedExpenseForm} onDelete={removeFixedExpense} onEdit={(item) => setEditTarget({ kind: "fixedExpense", item })} onSubmit={addFixedExpense} storeOptions={storeList.map((store) => store.name)} />
         </Section>
 
