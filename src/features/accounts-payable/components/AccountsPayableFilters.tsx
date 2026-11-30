@@ -13,6 +13,8 @@ const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", 
 export const monthFilterAll = "Todos os meses";
 export const monthFilterThisMonth = "Este mês";
 export const monthFilterUpcoming = "Próximos meses";
+/** Janelas a partir de hoje (inclui hoje). */
+export const dayWindowFilters: Record<string, number> = { "Próximos 7 dias": 7, "Próximos 15 dias": 15, "Próximos 30 dias": 30 };
 
 /** "10/12/2026" -> "Dezembro/2026" */
 export function monthLabelFromDueDate(dueDate: string) {
@@ -33,6 +35,13 @@ export function matchesMonthFilter(dueDate: string, filter: string, now = new Da
   const key = monthKey(dueDate);
   if (filter === monthFilterThisMonth) return key === current;
   if (filter === monthFilterUpcoming) return key > current;
+  if (dayWindowFilters[filter]) {
+    const [day, month, year] = dueDate.split("/").map(Number);
+    if (!day || !month || !year) return false;
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const due = new Date(year, month - 1, day).getTime();
+    return due >= start && due <= start + dayWindowFilters[filter] * 86400000;
+  }
   return monthLabelFromDueDate(dueDate) === filter;
 }
 
@@ -64,7 +73,7 @@ export function AccountsPayableFilters({
       <SelectField
         label="Mês"
         onChange={(month) => onChange({ ...filters, month })}
-        options={[monthFilterAll, monthFilterThisMonth, monthFilterUpcoming, ...monthOptions]}
+        options={[monthFilterAll, ...Object.keys(dayWindowFilters), monthFilterThisMonth, monthFilterUpcoming, ...monthOptions]}
         value={filters.month}
       />
       <SelectField

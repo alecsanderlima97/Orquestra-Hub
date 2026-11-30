@@ -200,6 +200,13 @@ function fixedExpenseAccountForMonth(expense: FixedExpense, referenceDate = toda
   };
 }
 
+/** Formulário de compra em branco (data de hoje, 1 parcela). Loja/fornecedor são mantidos por quem chama. */
+function emptyPurchaseForm(store = "", supplier = ""): PurchaseFormState {
+  const today = todaySaoPaulo();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  return { categoryId: "", dailyInterestAmount: "R$ 0,00", dailyInterestPercent: "", description: "", dueDate: iso, installmentDueDates: [iso], installments: "1", invoiceNumber: "", issueDate: iso, lateFeeAmount: "R$ 0,00", lateFeePercent: "", protestAfterDays: "", store, supplier, total: "R$ 0,00" };
+}
+
 function sameName(a: string, b: string) {
   return a.trim().toLocaleLowerCase("pt-BR") === b.trim().toLocaleLowerCase("pt-BR");
 }
@@ -297,23 +304,7 @@ export function OrquestraHubApp() {
   const [subscriptionPixOpen, setSubscriptionPixOpen] = useState(false);
   const [subscriptionPromptDismissedKey, setSubscriptionPromptDismissedKey] = useState("");
   const [newPurchaseCategoryName, setNewPurchaseCategoryName] = useState("");
-  const [purchaseForm, setPurchaseForm] = useState<PurchaseFormState>({
-    categoryId: "",
-    dailyInterestAmount: "R$ 0,00",
-    dailyInterestPercent: "",
-    description: "",
-    dueDate: "2026-06-10",
-    installmentDueDates: ["2026-06-10", "2026-07-10", "2026-08-10"],
-    installments: "3",
-    invoiceNumber: "NF 1003",
-    issueDate: "2026-06-08",
-    lateFeeAmount: "R$ 0,00",
-    lateFeePercent: "",
-    protestAfterDays: "",
-    store: "Loja de Baixo",
-    supplier: "Mister Multimarcas",
-    total: "R$ 15.000,00",
-  });
+  const [purchaseForm, setPurchaseForm] = useState<PurchaseFormState>(() => emptyPurchaseForm());
 
   useEffect(() => {
     const accessTimeout = window.setTimeout(() => setAuthChecked(true), 9000);
@@ -886,7 +877,8 @@ export function OrquestraHubApp() {
       ]);
       setInvoiceFile(null);
       setBoletoFiles([]);
-      setPurchaseForm((form) => ({ ...form, categoryId: "" }));
+      setPurchaseForm((form) => emptyPurchaseForm(form.store, form.supplier));
+      setPurchaseAssistMessage("");
       setFormErrors((errors) => ({ ...errors, purchase: attachmentError ? "Compra salva. Alguns anexos não foram enviados; tente anexar novamente pela nota." : "" }));
       if (attachmentError) return;
     } catch {
