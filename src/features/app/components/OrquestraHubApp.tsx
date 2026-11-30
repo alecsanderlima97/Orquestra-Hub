@@ -142,6 +142,21 @@ function parseMoney(value: string) {
   return parseBRL(value);
 }
 
+/** Status coerente com o saldo depois de editar o valor de um recebimento. */
+function receivableStatusAfterEdit(account: AccountReceivable, amount: string): AccountReceivable["status"] {
+  if (account.status === "Cancelado" || account.status === "Renegociado") return account.status;
+  const received = parseBRL(account.receivedAmount || "R$ 0,00");
+  if (received <= 0) return "A receber";
+  return received >= parseBRL(amount) ? "Recebido" : "Recebido parcialmente";
+}
+
+/** Divide um total em parcelas sem perder centavos (a diferença vai nas primeiras). */
+function splitCents(total: number, count: number) {
+  const totalCents = Math.round(total * 100);
+  const base = Math.floor(totalCents / count);
+  return Array.from({ length: count }, (_, index) => (base + (index < totalCents % count ? 1 : 0)) / 100);
+}
+
 function addMonths(date: string, months: number) {
   const [year, month, day] = date.split("-").map(Number);
   const next = new Date(year, month - 1 + months, day);
@@ -500,15 +515,19 @@ export function OrquestraHubApp() {
   // Totais e exportação usam só contas reais: as previstas (despesas fixas futuras) não somam para não duplicar.
   const realFilteredAccounts = filteredAccounts.filter((item) => !item.projected);
   const projectedFilteredTotal = filteredAccounts.filter((item) => item.projected).reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredOpenTotal = realFilteredAccounts.filter((item) => item.status === "Aberto").reduce((total, item) => total + parseMoney(item.amount), 0);
+  // Atrasado = não pago e vencido pela data (o status salvo pode continuar "Aberto").
+  const isOverdueAccount = (item: AccountPayable) => item.status !== "Pago" && accountDueTime(item.dueDate) < todayTime;
+  const filteredOpenTotal = realFilteredAccounts.filter((item) => item.status !== "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
   const filteredPaidTotal = realFilteredAccounts.filter((item) => item.status === "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredOverdueTotal = realFilteredAccounts.filter((item) => item.status === "Atrasado").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredOverdueTotal = realFilteredAccounts.filter(isOverdueAccount).reduce((total, item) => total + parseMoney(item.amount), 0);
   const filteredTotal = realFilteredAccounts.reduce((total, item) => total + parseMoney(item.amount), 0);
   const filteredSuppliers = supplierList.filter((supplier) => {
     const search = supplierSearch.toLocaleLowerCase("pt-BR").trim();
     if (!search) return true;
     return [supplier.name, supplier.document, supplier.phone].some((value) => value.toLocaleLowerCase("pt-BR").includes(search));
   });
+  const openBySupplier = accountList.filter((item) => !item.projected && item.status !== "Pago").reduce<Record<string, number>>((result, item) => ({ ...result, [item.supplier]: (result[item.supplier] || 0) + parseMoney(item.amount) }), {});
+  const suppliersWithOpen = filteredSuppliers.map((supplier) => ({ ...supplier, openAmount: money.format(openBySupplier[supplier.name] || 0) }));
   const filteredPurchases = purchaseList.filter((purchase) => {
     const search = purchaseSearch.toLocaleLowerCase("pt-BR").trim();
     if (!search) return true;
@@ -816,7 +835,7 @@ export function OrquestraHubApp() {
       setFormErrors((errors) => ({ ...errors, purchase: "Informe o vencimento de todas as parcelas." }));
       return;
     }
-    const installmentAmount = total / installments;
+    const installmentAmounts = splitCents(total, installments);
     const purchaseId = crypto.randomUUID();
     const selectedCategory = financialCategories.find((category) => category.id === purchaseForm.categoryId);
     const newPurchase: Omit<Purchase, "id"> = {
@@ -829,7 +848,7 @@ export function OrquestraHubApp() {
       total: money.format(total),
     };
     const newAccounts: Omit<AccountPayable, "id">[] = Array.from({ length: installments }, (_, index) => ({
-      amount: money.format(installmentAmount),
+      amount: money.format(installmentAmounts[index]),
       categoryColor: selectedCategory?.color,
       categoryId: selectedCategory?.id,
       categoryName: selectedCategory?.name,
@@ -903,9 +922,9 @@ export function OrquestraHubApp() {
     if (!user || !firstDueDate) return;
     if (accountList.some((account) => account.purchaseId === purchase.id)) return;
     const installments = Math.max(1, Number(purchase.installments) || 1);
-    const amount = parseBRL(purchase.total) / installments;
+    const amounts = splitCents(parseBRL(purchase.total), installments);
     const accounts: Omit<AccountPayable, "id">[] = Array.from({ length: installments }, (_, index) => ({
-      amount: money.format(amount),
+      amount: money.format(amounts[index]),
       dueDate: addMonths(firstDueDate, index),
       installment: `${index + 1}/${installments}`,
       invoiceNumber: purchase.invoiceNumber,
@@ -1009,7 +1028,7 @@ export function OrquestraHubApp() {
   async function updateAccountReceivableFromForm(account: AccountReceivable, form: AccountReceivableForm) {
     if (!user) throw new Error("Entre novamente antes de editar o recebimento.");
     const amount = money.format(parseMoney(form.amount));
-    const updates: Partial<AccountReceivable> = { amount, categoryName: form.categoryName || undefined, description: toTitleCaseBR(form.description), dueDate: dateInputToBR(form.dueDate), invoiceNumber: form.invoiceNumber || undefined, issueDate: form.issueDate ? dateInputToBR(form.issueDate) : undefined, notes: form.notes || undefined, payerDocument: form.payerDocument || undefined, payerEmail: form.payerEmail || undefined, payerName: toTitleCaseBR(form.payerName), payerPhone: form.payerPhone || undefined, paymentMethod: form.paymentMethod || undefined, recurring: form.recurring, remainingAmount: money.format(Math.max(parseMoney(amount) - parseMoney(account.receivedAmount || "R$ 0,00"), 0)), status: account.status === "Recebido" ? account.status : "A receber", store: form.store };
+    const updates: Partial<AccountReceivable> = { amount, categoryName: form.categoryName || undefined, description: toTitleCaseBR(form.description), dueDate: dateInputToBR(form.dueDate), invoiceNumber: form.invoiceNumber || undefined, issueDate: form.issueDate ? dateInputToBR(form.issueDate) : undefined, notes: form.notes || undefined, payerDocument: form.payerDocument || undefined, payerEmail: form.payerEmail || undefined, payerName: toTitleCaseBR(form.payerName), payerPhone: form.payerPhone || undefined, paymentMethod: form.paymentMethod || undefined, recurring: form.recurring, remainingAmount: money.format(Math.max(parseMoney(amount) - parseMoney(account.receivedAmount || "R$ 0,00"), 0)), status: receivableStatusAfterEdit(account, amount), store: form.store };
     if (firebaseReady && user.id !== demoUserId) await updateAccountReceivable(defaultTenantId, account.id, updates);
     setAccountReceivableList((items) => items.map((item) => item.id === account.id ? { ...item, ...updates } : item));
     await recordChange(defaultTenantId, user, "editou", "conta a receber", account.id, { details: `${account.payerName} · Antes: ${account.amount} · Depois: ${amount}`, metadata: { module: "contas-a-receber" } });
@@ -1821,7 +1840,7 @@ export function OrquestraHubApp() {
               value={supplierSearch}
             />
           </div>
-          <SuppliersTable onDelete={canWrite ? removeSupplier : undefined} onEdit={canWrite ? (item) => setEditTarget({ kind: "supplier", item }) : undefined} suppliers={filteredSuppliers} />
+          <SuppliersTable onDelete={canWrite ? removeSupplier : undefined} onEdit={canWrite ? (item) => setEditTarget({ kind: "supplier", item }) : undefined} suppliers={suppliersWithOpen} />
         </Section>
 
         <Section description="Lance a nota e gere parcelas automaticamente." id="compras" title="Compras e notas">

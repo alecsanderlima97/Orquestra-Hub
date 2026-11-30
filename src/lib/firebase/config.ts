@@ -29,5 +29,5 @@ export const firebaseApp = firebaseReady
   : null;
 
 export const auth = firebaseApp ? getAuth(firebaseApp) : null;
-export const db = firebaseApp ? initializeFirestore(firebaseApp, { experimentalAutoDetectLongPolling: true }) : null;
+export const db = firebaseApp ? initializeFirestore(firebaseApp, { experimentalAutoDetectLongPolling: true, ignoreUndefinedProperties: true }) : null;
 export const storage = firebaseApp ? getStorage(firebaseApp) : null;
