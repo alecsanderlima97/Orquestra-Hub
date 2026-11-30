@@ -141,3 +141,10 @@ export function percentChange(current: number, previous: number) {
   if (!previous) return current ? 100 : 0;
   return ((current - previous) / previous) * 100;
 }
+
+/** Mesmo prazo da previsão, do lado do que entra: saldo em aberto das contas a receber. */
+export function receivableBuckets(receivables: AccountReceivable[], today: Date): ForecastBucket[] {
+  const open = receivables.filter((item) => item.status !== "Recebido" && item.status !== "Cancelado");
+  const asPayables = open.map((item) => ({ amount: item.remainingAmount || item.amount, dueDate: item.dueDate, status: "Aberto" }) as AccountPayable);
+  return forecastBuckets(asPayables, today);
+}
