@@ -2,6 +2,7 @@
 
 import { ArrowUp, Calculator, Clock3, Delete, Divide, Equal, Minus, Pi, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PrivacyToggle } from "@/components/ui/PrivacyContext";
 
 const buttons = ["sin", "cos", "tan", "sqrt", "log", "ln", "(", ")", "pi", "^", "7", "8", "9", "/", "C", "4", "5", "6", "*", "DEL", "1", "2", "3", "-", "=", "0", ".", "+"] as const;
 
@@ -114,6 +115,7 @@ export function UtilityDock() {
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-lg"><Clock3 size={15} />{currentDateTime}</span>
+        <PrivacyToggle className="flex size-10 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 shadow-lg hover:bg-slate-100" />
         <button className="flex size-10 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 shadow-lg hover:bg-slate-100" onClick={() => setCalculatorOpen((open) => !open)} title="Abrir calculadora cientifica" type="button"><Calculator size={18} /></button>
         <button className="flex size-8 items-center justify-center rounded-full border border-slate-200/80 bg-white/80 text-slate-500 shadow-sm backdrop-blur hover:bg-white hover:text-slate-900" onClick={() => window.scrollTo({ behavior: "smooth", top: 0 })} title="Subir ao topo" type="button"><ArrowUp size={14} /></button>
       </div>

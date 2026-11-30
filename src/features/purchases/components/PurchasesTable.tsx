@@ -1,3 +1,4 @@
+import { QuickSort, quickSortToSort, sortToQuickSort } from "@/components/ui/QuickSort";
 import { FileText, Paperclip, Pencil, Trash2, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
@@ -47,7 +48,7 @@ export function PurchasesTable({ missingInstallmentIds, onDelete, onDeleteBoleto
 
   return (
     <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-200 px-5 py-4"><h3 className="text-base font-semibold text-slate-950">Notas lançadas</h3></div>
+      <div className="border-b border-slate-200 px-3 py-3 sm:px-5"><h3 className="text-base font-semibold text-slate-950">Notas lançadas</h3><QuickSort className="mt-2" onChange={(value) => setSort(quickSortToSort(value, "issueDate", "total"))} value={sortToQuickSort(sort, "issueDate", "total")} /></div>
       <div className={`divide-y divide-slate-100 lg:hidden ${showAll && orderedPurchases.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
         {orderedPurchases.length ? visiblePurchases.map((purchase) => (
           <article className="px-3 py-2.5" key={purchase.id}>

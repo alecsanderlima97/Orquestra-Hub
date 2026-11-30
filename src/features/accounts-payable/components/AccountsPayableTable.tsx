@@ -1,3 +1,4 @@
+import { QuickSort, quickSortToSort, sortToQuickSort } from "@/components/ui/QuickSort";
 import { CheckCircle2, MessageCircle, Paperclip, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
@@ -88,6 +89,7 @@ export function AccountsPayableTable({
 
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-100 px-3 py-2"><QuickSort onChange={(value) => setSort(quickSortToSort(value, "dueDate", "amount"))} value={sortToQuickSort(sort, "dueDate", "amount")} /></div>
       <div className={`divide-y divide-slate-100 lg:hidden ${showAll && orderedAccounts.length > ACCOUNTS_LIST_LIMIT ? "max-h-[680px] overflow-y-auto" : ""}`}>
         {orderedAccounts.length ? visibleAccounts.map((account) => {
           const label = dueLabel(account);

@@ -1,5 +1,6 @@
 "use client";
 
+import { QuickSort, type QuickSortValue } from "@/components/ui/QuickSort";
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
@@ -286,6 +287,7 @@ function Consulta({ entries, today }: { entries: ReportEntry[]; today: Date }) {
   const [party, setParty] = useState("Todos");
   const [store, setStore] = useState("Todas");
   const [category, setCategory] = useState("Todas");
+  const [order, setOrder] = useState<QuickSortValue>("recent");
   const options = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const parties = options(entries.map((entry) => entry.party));
   const stores = options(entries.map((entry) => entry.store));
@@ -303,7 +305,10 @@ function Consulta({ entries, today }: { entries: ReportEntry[]; today: Date }) {
       .filter((entry) => party === "Todos" || entry.party === party)
       .filter((entry) => store === "Todas" || entry.store === store)
       .filter((entry) => category === "Todas" || entry.category === category)
-      .toSorted((a, b) => a.date.getTime() - b.date.getTime());
+      .toSorted((a, b) => {
+        if (order === "high" || order === "low") return order === "high" ? b.amount - a.amount : a.amount - b.amount;
+        return order === "recent" ? b.date.getTime() - a.date.getTime() : a.date.getTime() - b.date.getTime();
+      });
   })();
   const totalValue = result.reduce((sum, entry) => sum + entry.amount, 0);
 
@@ -330,7 +335,8 @@ function Consulta({ entries, today }: { entries: ReportEntry[]; today: Date }) {
         <label className="text-xs font-medium text-slate-600">Loja<select className={fieldClass} onChange={(event) => setStore(event.target.value)} value={store}><option>Todas</option>{stores.map((item) => <option key={item}>{item}</option>)}</select></label>
         <label className="text-xs font-medium text-slate-600">Categoria<select className={fieldClass} onChange={(event) => setCategory(event.target.value)} value={category}><option>Todas</option>{categories.map((item) => <option key={item}>{item}</option>)}</select></label>
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-slate-50 px-4 py-3">
+      <QuickSort className="mt-3" onChange={setOrder} value={order} />
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-slate-50 px-4 py-3">
         <p className="text-sm text-slate-700"><strong>{result.length}</strong> lançamento(s) · Total <strong className="text-slate-950"><SensitiveValue value={money.format(totalValue)} /></strong></p>
         <button className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50" disabled={!result.length} onClick={exportResult} type="button"><Download size={15} />Exportar</button>
       </div>
