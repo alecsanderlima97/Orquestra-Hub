@@ -107,6 +107,21 @@ export function toTitleCaseBR(value: string) {
     .join(" ");
 }
 
+/** Versão para digitação: capitaliza sem remover espaços, permitindo digitar "Cartão Sicredi". */
+export function toTitleCaseTypingBR(value: string) {
+  let wordIndex = 0;
+  return value
+    .toLocaleLowerCase("pt-BR")
+    .split(/(\s+)/)
+    .map((part) => {
+      if (!part || /^\s+$/.test(part)) return part;
+      const index = wordIndex++;
+      if (index > 0 && smallWords.has(part)) return part;
+      return part.charAt(0).toLocaleUpperCase("pt-BR") + part.slice(1);
+    })
+    .join("");
+}
+
 export function formatDateBR(value: string) {
   if (!value) return "";
   const [year, month, day] = value.split("-").map(Number);

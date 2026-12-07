@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { FixedExpensesSummary, PayablesSummary, ReceivablesSummary, SuppliersSummary } from "@/features/reports/components/TabSummaries";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { extractDocument } from "@/features/ai/services/documentExtractionService";
+import { DocumentAiReader } from "@/features/ai/components/DocumentAiReader";
 import type { ReactNode } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -13,8 +16,9 @@ import { TextField } from "@/components/ui/TextField";
 import { CollapsiblePanel } from "@/components/ui/CollapsiblePanel";
 import { SensitiveValue } from "@/components/ui/PrivacyContext";
 import { DEFAULT_LIST_LIMIT, ListVisibilityToggle } from "@/components/ui/ListVisibilityToggle";
-import { AccountsPayableFilters } from "@/features/accounts-payable/components/AccountsPayableFilters";
+import { AccountsPayableFilters, matchesMonthFilter, monthFilterAll, monthFilterThisMonth, monthOptionsFromAccounts } from "@/features/accounts-payable/components/AccountsPayableFilters";
 import type { AccountFilters } from "@/features/accounts-payable/components/AccountsPayableFilters";
+import { projectFixedExpenseAccounts } from "@/features/accounts-payable/utils/fixedExpenseProjection";
 import { AccountsPayableExport } from "@/features/accounts-payable/components/AccountsPayableExport";
 import { AccountsPayableSummary } from "@/features/accounts-payable/components/AccountsPayableSummary";
 import type { AccountsPayableSummaryItem } from "@/features/accounts-payable/components/AccountsPayableSummary";
@@ -25,13 +29,13 @@ import { AccountReceivableReceiveModal, type AccountReceivableReceiveForm } from
 import { createAccountsReceivable, deleteAccountReceivable, listAccountsReceivable, markAccountReceivableAsReceived, updateAccountReceivable } from "@/features/accounts-receivable/services/accountReceivableService";
 import type { AccountReceivable, AccountReceivableForm } from "@/features/accounts-receivable/types/accountReceivableTypes";
 import { PaymentConfirmModal } from "@/features/accounts-payable/components/PaymentConfirmModal";
-import { createAccountPayable, deleteAccountPayable, listAccountsByFixedExpense, listAccountsPayable, markAccountAsPaid, updateAccountPayable } from "@/features/accounts-payable/services/accountPayableService";
+import { createAccountPayable, deleteAccountPayable, listAccountsByFixedExpense, listAccountsPayable, markAccountAsPaid, undoAccountPayment, updateAccountPayable } from "@/features/accounts-payable/services/accountPayableService";
 import type { AccountPayable } from "@/features/accounts-payable/types/accountPayableTypes";
 import { PlatformAdminPanel } from "@/features/admin/components/PlatformAdminPanel";
 import { isPlatformAdmin } from "@/features/admin/services/platformAdminService";
 import { FinancialAssistant } from "@/features/ai/components/FinancialAssistant";
 import { LoginScreen } from "@/features/auth/components/LoginScreen";
-import { completeGoogleOnboarding, listenAuth, listUserCompanies, logoutUser, touchTenantPresence, verifyCurrentPassword } from "@/features/auth/services/authService";
+import { completeGoogleOnboarding, currentUserHasPassword, joinCompanyWithInvite, listenAuth, listUserCompanies, logoutUser, touchTenantPresence, verifyCurrentPassword } from "@/features/auth/services/authService";
 import type { AppUser } from "@/features/auth/types/authTypes";
 import type { CompanyMembership } from "@/features/auth/types/authTypes";
 import { AuditPanel } from "@/features/audit/components/AuditPanel";
@@ -55,7 +59,7 @@ import type { FinancialCategory } from "@/features/financial-categories/types/fi
 import { PurchaseForm } from "@/features/purchases/components/PurchaseForm";
 import type { PurchaseFormState } from "@/features/purchases/components/PurchaseForm";
 import { PurchasesTable } from "@/features/purchases/components/PurchasesTable";
-import { createPurchaseWithAccounts, listPurchases, updatePurchase } from "@/features/purchases/services/purchaseService";
+import { createAccountsForPurchase, createPurchaseWithAccounts, deletePurchaseWithAccounts, listPurchases, updatePurchase } from "@/features/purchases/services/purchaseService";
 import { deletePurchaseAttachment, uploadPurchaseAttachment } from "@/features/purchases/services/purchaseAttachmentService";
 import type { Purchase } from "@/features/purchases/types/purchaseTypes";
 import type { PurchaseAttachment } from "@/features/purchases/types/purchaseTypes";
@@ -78,13 +82,14 @@ import type { Store } from "@/features/stores/types/storeTypes";
 import { UsersPanel } from "@/features/users/components/UsersPanel";
 import { listTenantUsers, updateTenantUserRole } from "@/features/users/services/userService";
 import { cancelInvite, createInvite, listInvites, type Invite } from "@/features/users/services/inviteService";
+import { deleteClosedInvites, removeTenantUserAccess } from "@/features/users/services/accessService";
 import { canManageUsers, canWrite as roleCanWrite, wouldRemoveLastOwner } from "@/features/users/utils/accessRules";
 import { SuppliersTable } from "@/features/suppliers/components/SuppliersTable";
 import { createSupplier, deleteSupplier, listSuppliers, updateSupplier } from "@/features/suppliers/services/supplierService";
 import type { Supplier } from "@/features/suppliers/types/supplierTypes";
 import { accountsPayable, fixedExpenses as demoFixedExpenses, purchases, stores, suppliers } from "@/lib/data/mockData";
 import { firebaseReady } from "@/lib/firebase/config";
-import { compareDateBR, formatCnpj, formatDateInputBR, formatPhone, nowDateTimeBR, parseBRL, parseDateBR, todaySaoPaulo, toTitleCaseBR } from "@/lib/formatters/br";
+import { compareDateBR, formatCnpj, formatDateInputBR, formatPhone, nowDateTimeBR, parseBRL, parseDateBR, todaySaoPaulo, toTitleCaseBR, toTitleCaseTypingBR } from "@/lib/formatters/br";
 import { defaultTenantId as legacyTenantId } from "@/lib/tenant/tenant";
 
 const money = new Intl.NumberFormat("pt-BR", { currency: "BRL", style: "currency" });
@@ -136,6 +141,21 @@ function parseMoney(value: string) {
   return parseBRL(value);
 }
 
+/** Status coerente com o saldo depois de editar o valor de um recebimento. */
+function receivableStatusAfterEdit(account: AccountReceivable, amount: string): AccountReceivable["status"] {
+  if (account.status === "Cancelado" || account.status === "Renegociado") return account.status;
+  const received = parseBRL(account.receivedAmount || "R$ 0,00");
+  if (received <= 0) return "A receber";
+  return received >= parseBRL(amount) ? "Recebido" : "Recebido parcialmente";
+}
+
+/** Divide um total em parcelas sem perder centavos (a diferença vai nas primeiras). */
+function splitCents(total: number, count: number) {
+  const totalCents = Math.round(total * 100);
+  const base = Math.floor(totalCents / count);
+  return Array.from({ length: count }, (_, index) => (base + (index < totalCents % count ? 1 : 0)) / 100);
+}
+
 function addMonths(date: string, months: number) {
   const [year, month, day] = date.split("-").map(Number);
   const next = new Date(year, month - 1 + months, day);
@@ -185,6 +205,13 @@ function fixedExpenseAccountForMonth(expense: FixedExpense, referenceDate = toda
   };
 }
 
+/** Formulário de compra em branco (data de hoje, 1 parcela). Loja/fornecedor são mantidos por quem chama. */
+function emptyPurchaseForm(store = "", supplier = ""): PurchaseFormState {
+  const today = todaySaoPaulo();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  return { categoryId: "", dailyInterestAmount: "R$ 0,00", dailyInterestPercent: "", description: "", dueDate: iso, installmentDueDates: [iso], installments: "1", invoiceNumber: "", issueDate: iso, lateFeeAmount: "R$ 0,00", lateFeePercent: "", protestAfterDays: "", store, supplier, total: "R$ 0,00" };
+}
+
 function sameName(a: string, b: string) {
   return a.trim().toLocaleLowerCase("pt-BR") === b.trim().toLocaleLowerCase("pt-BR");
 }
@@ -204,19 +231,24 @@ function financialAuditDetails(account: Pick<AccountPayable, "amount" | "dueDate
 /** Central do cliente no Portal: cobrança pelo Asaas quando o link direto ainda não chegou. */
 const PORTAL_CLIENT_URL = "https://portal.orquestracs.com/portal";
 
-function SubscriptionBlocked({ user }: { user: AppUser }) {
-  const status = user.subscriptionStatus || "ativo";
+function SubscriptionBlocked({ onLogout, user }: { onLogout: () => void; user: AppUser }) {
+  const rawStatus = user.subscriptionStatus || "ativo";
+  const status = rawStatus === "ativo" ? "vencido" : rawStatus;
   const message = `Olá, preciso regularizar a assinatura do Orquestra Hub. Empresa: ${user.companyName}. Status: ${status}.`;
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
       <section className="w-full max-w-lg rounded-lg border border-amber-200 bg-white p-7 text-center shadow-xl">
         <h1 className="text-2xl font-bold text-slate-950">Acesso temporariamente bloqueado</h1>
-        <p className="mt-3 text-slate-600">A mensalidade do Orquestra Hub está em atraso (status <strong>{status}</strong>). Seus dados estão preservados. Assim que o pagamento for confirmado, o acesso é liberado automaticamente.</p>
+        <p className="mt-3 text-slate-600">{rawStatus === "ativo" ? <>A mensalidade do Orquestra Hub de <strong>{user.companyName}</strong> está vencida.</> : <>A assinatura de <strong>{user.companyName}</strong> está com status <strong>{status}</strong>.</>} Seus dados estão preservados. Assim que o pagamento for confirmado, o acesso é liberado automaticamente.</p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <a className="inline-flex h-11 items-center justify-center rounded-md bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800" href={user.portalPaymentUrl || PORTAL_CLIENT_URL} rel="noopener noreferrer" target="_blank">Pagar agora (Pix, boleto ou cartão)</a>
           <button className="inline-flex h-11 items-center justify-center rounded-md border border-slate-200 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => window.location.reload()} type="button">Já paguei, verificar</button>
         </div>
         <a className="mt-5 inline-flex h-11 items-center justify-center rounded-md border border-slate-200 px-5 text-sm font-semibold text-slate-700" href={`https://wa.me/${salesWhatsapp}?text=${encodeURIComponent(message)}`} rel="noopener noreferrer" target="_blank">Falar com a Orquestra.cs</a>
+        <div className="mt-6 border-t border-slate-200 pt-4 text-sm text-slate-600">
+          <p>Conectado como <strong className="break-all">{user.email}</strong></p>
+          <button className="mt-2 font-semibold text-slate-950 underline underline-offset-4" onClick={onLogout} type="button">Sair e entrar com outra conta</button>
+        </div>
       </section>
     </main>
   );
@@ -239,7 +271,7 @@ export function OrquestraHubApp() {
   const [tenantUsers, setTenantUsers] = useState<AppUser[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [fixedExpenseForm, setFixedExpenseForm] = useState<FixedExpenseForm>({ alertDays: "5", amount: "R$ 0,00", category: "", dueDay: "10", name: "", payee: "", store: stores[0]?.name || "" });
-  const [accountFilters, setAccountFilters] = useState<AccountFilters>({ status: "Todos", store: "Todas", supplier: "Todos" });
+  const [accountFilters, setAccountFilters] = useState<AccountFilters>({ month: monthFilterAll, status: "Todos", store: "Todas", supplier: "Todos" });
   const [paymentToConfirm, setPaymentToConfirm] = useState<AccountPayable | null>(null);
   const [paymentDateTime, setPaymentDateTime] = useState("");
   const [paymentError, setPaymentError] = useState("");
@@ -250,6 +282,8 @@ export function OrquestraHubApp() {
   const [receivableReceiveSaving, setReceivableReceiveSaving] = useState(false);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AccountPayable | null>(null);
+  const [undoPaymentTarget, setUndoPaymentTarget] = useState<AccountPayable | null>(null);
+  const [deletePurchaseTarget, setDeletePurchaseTarget] = useState<Purchase | null>(null);
   const [formErrors, setFormErrors] = useState({ category: "", fixedExpense: "", purchase: "", receivable: "", store: "", supplier: "" });
   const [purchaseSearch, setPurchaseSearch] = useState("");
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
@@ -276,26 +310,15 @@ export function OrquestraHubApp() {
   const [showStoreForm, setShowStoreForm] = useState(false);
   const [showAllStoreSummary, setShowAllStoreSummary] = useState(false);
   const [showSupplierForm, setShowSupplierForm] = useState(false);
+  const [supplierAssistMessage, setSupplierAssistMessage] = useState("");
+  const [supplierAssistBusy, setSupplierAssistBusy] = useState(false);
+  const lastSupplierLookup = useRef("");
+  const [purchaseAssistMessage, setPurchaseAssistMessage] = useState("");
+  const [purchaseAssistBusy, setPurchaseAssistBusy] = useState(false);
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
   const [subscriptionPromptDismissedKey, setSubscriptionPromptDismissedKey] = useState("");
   const [newPurchaseCategoryName, setNewPurchaseCategoryName] = useState("");
-  const [purchaseForm, setPurchaseForm] = useState<PurchaseFormState>({
-    categoryId: "",
-    dailyInterestAmount: "R$ 0,00",
-    dailyInterestPercent: "",
-    description: "",
-    dueDate: "2026-06-10",
-    installmentDueDates: ["2026-06-10", "2026-07-10", "2026-08-10"],
-    installments: "3",
-    invoiceNumber: "NF 1003",
-    issueDate: "2026-06-08",
-    lateFeeAmount: "R$ 0,00",
-    lateFeePercent: "",
-    protestAfterDays: "",
-    store: "Loja de Baixo",
-    supplier: "Mister Multimarcas",
-    total: "R$ 15.000,00",
-  });
+  const [purchaseForm, setPurchaseForm] = useState<PurchaseFormState>(() => emptyPurchaseForm());
 
   useEffect(() => {
     const accessTimeout = window.setTimeout(() => setAuthChecked(true), 9000);
@@ -470,23 +493,39 @@ export function OrquestraHubApp() {
   const visibleStoreOpenSummary = showAllStoreSummary ? storeOpenSummary : storeOpenSummary.slice(0, DEFAULT_LIST_LIMIT);
   const overdueTotal = accountList.filter((item) => item.status !== "Pago" && accountDueTime(item.dueDate) < todayTime).reduce((total, item) => total + parseMoney(item.amount), 0);
   const financialAlerts = buildFinancialAlerts(accountList, fixedExpenses);
-  const filteredAccounts = accountList
+  const purchasesWithoutAccounts = useMemo(() => {
+    const linked = new Set(accountList.map((account) => account.purchaseId).filter(Boolean));
+    return new Set(purchaseList.filter((purchase) => !linked.has(purchase.id)).map((purchase) => purchase.id));
+  }, [accountList, purchaseList]);
+  const projectedFixedAccounts = useMemo(() => projectFixedExpenseAccounts(fixedExpenses, accountList, todaySaoPaulo()), [fixedExpenses, accountList]);
+  // Previstas só entram quando a pessoa olha para meses futuros (Próximos meses ou um mês específico).
+  const showProjected = accountFilters.month !== monthFilterAll && accountFilters.month !== monthFilterThisMonth;
+  const accountsInView = useMemo(() => (showProjected ? accountList.concat(projectedFixedAccounts) : accountList), [showProjected, accountList, projectedFixedAccounts]);
+  const filteredAccounts = accountsInView
     .filter((account) => {
       const statusMatch = accountFilters.status === "Todos" || account.status === accountFilters.status;
       const storeMatch = accountFilters.store === "Todas" || account.store === accountFilters.store;
       const supplierMatch = accountFilters.supplier === "Todos" || account.supplier === accountFilters.supplier;
-      return statusMatch && storeMatch && supplierMatch;
+      const monthMatch = matchesMonthFilter(account.dueDate, accountFilters.month);
+      return statusMatch && storeMatch && supplierMatch && monthMatch;
     })
     .toSorted((a, b) => compareDateBR(a.dueDate, b.dueDate));
-  const filteredOpenTotal = filteredAccounts.filter((item) => item.status === "Aberto").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredPaidTotal = filteredAccounts.filter((item) => item.status === "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredOverdueTotal = filteredAccounts.filter((item) => item.status === "Atrasado").reduce((total, item) => total + parseMoney(item.amount), 0);
-  const filteredTotal = filteredAccounts.reduce((total, item) => total + parseMoney(item.amount), 0);
+  // Totais e exportação usam só contas reais: as previstas (despesas fixas futuras) não somam para não duplicar.
+  const realFilteredAccounts = filteredAccounts.filter((item) => !item.projected);
+  const projectedFilteredTotal = filteredAccounts.filter((item) => item.projected).reduce((total, item) => total + parseMoney(item.amount), 0);
+  // Atrasado = não pago e vencido pela data (o status salvo pode continuar "Aberto").
+  const isOverdueAccount = (item: AccountPayable) => item.status !== "Pago" && accountDueTime(item.dueDate) < todayTime;
+  const filteredOpenTotal = realFilteredAccounts.filter((item) => item.status !== "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredPaidTotal = realFilteredAccounts.filter((item) => item.status === "Pago").reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredOverdueTotal = realFilteredAccounts.filter(isOverdueAccount).reduce((total, item) => total + parseMoney(item.amount), 0);
+  const filteredTotal = realFilteredAccounts.reduce((total, item) => total + parseMoney(item.amount), 0);
   const filteredSuppliers = supplierList.filter((supplier) => {
     const search = supplierSearch.toLocaleLowerCase("pt-BR").trim();
     if (!search) return true;
     return [supplier.name, supplier.document, supplier.phone].some((value) => value.toLocaleLowerCase("pt-BR").includes(search));
   });
+  const openBySupplier = accountList.filter((item) => !item.projected && item.status !== "Pago").reduce<Record<string, number>>((result, item) => ({ ...result, [item.supplier]: (result[item.supplier] || 0) + parseMoney(item.amount) }), {});
+  const suppliersWithOpen = filteredSuppliers.map((supplier) => ({ ...supplier, openAmount: money.format(openBySupplier[supplier.name] || 0) }));
   const filteredPurchases = purchaseList.filter((purchase) => {
     const search = purchaseSearch.toLocaleLowerCase("pt-BR").trim();
     if (!search) return true;
@@ -507,12 +546,12 @@ export function OrquestraHubApp() {
   );
   const accountSummary = useMemo<AccountsPayableSummaryItem[]>(
     () => [
-      { helper: "Resultado da busca atual", label: "Total filtrado", value: money.format(filteredTotal) },
-      { helper: `${filteredAccounts.length} boleto(s)`, label: "Quantidade", value: String(filteredAccounts.length) },
+      { helper: projectedFilteredTotal > 0 ? `Contas lançadas · fixas previstas à parte: ${money.format(projectedFilteredTotal)}` : "Resultado da busca atual", label: "Total filtrado", value: money.format(filteredTotal) },
+      { helper: `${realFilteredAccounts.length} boleto(s)`, label: "Quantidade", value: String(realFilteredAccounts.length) },
       { helper: "Ainda pendente", label: "Em aberto", value: money.format(filteredOpenTotal) },
       { helper: `Pago: ${money.format(filteredPaidTotal)}`, label: "Atrasado", value: money.format(filteredOverdueTotal) },
     ],
-    [filteredAccounts.length, filteredOpenTotal, filteredOverdueTotal, filteredPaidTotal, filteredTotal],
+    [realFilteredAccounts.length, filteredOpenTotal, filteredOverdueTotal, filteredPaidTotal, filteredTotal, projectedFilteredTotal],
   );
 
   const backupData = { accounts: accountList, accountsReceivable: accountReceivableList, auditLogs, financialCategories, fixedExpenses, purchases: purchaseList, settings: { receiptRequiredOnPayment }, stores: storeList, suppliers: supplierList };
@@ -548,6 +587,89 @@ export function OrquestraHubApp() {
       await recordAudit(tenantId, currentUser, action, entity, entityId, details);
     } catch {
       // A falha no histórico não pode impedir o lançamento financeiro principal.
+    }
+  }
+
+  async function lookupSupplierCnpj(document: string) {
+    const digits = document.replace(/\D/g, "");
+    if (digits.length !== 14 || lastSupplierLookup.current === digits) return;
+    lastSupplierLookup.current = digits;
+    setSupplierAssistMessage("Buscando dados do CNPJ...");
+    try {
+      const response = await fetch(`/api/lookup?type=cnpj&value=${digits}`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) { setSupplierAssistMessage(data.error || "CNPJ não encontrado. Preencha manualmente."); return; }
+      const name = toTitleCaseBR(String(data.tradeName || data.legalName || ""));
+      const address = toTitleCaseBR([[data.address, data.addressNumber].filter(Boolean).join(", "), data.neighborhood, [data.city, data.state].filter(Boolean).join("/")].filter(Boolean).join(" - "));
+      const phone = data.phone ? formatPhone(String(data.phone)) : "";
+      const email = String(data.publicEmail || "");
+      const summary = [name && `Nome: ${name}`, data.legalName && `Razão social: ${data.legalName}`, address && `Endereço: ${address}`, phone && `Telefone: ${phone}`, email && `E-mail: ${email}`].filter(Boolean).join("\n");
+      setSupplierAssistMessage("");
+      if (!summary || !window.confirm(`Encontramos estes dados para o CNPJ:\n\n${summary}\n\nDeseja preencher o cadastro com eles?`)) return;
+      setSupplierForm((form) => ({ ...form, address: address || form.address, email: email || form.email, name: name || form.name, phone: phone || form.phone }));
+      setSupplierAssistMessage("Dados do CNPJ preenchidos. Confira antes de salvar.");
+    } catch {
+      setSupplierAssistMessage("Não foi possível consultar o CNPJ agora. Preencha manualmente.");
+    }
+  }
+
+  async function readSupplierDocument(file: File) {
+    setSupplierAssistBusy(true);
+    setSupplierAssistMessage("A IA está lendo o documento...");
+    try {
+      const fields = await extractDocument(defaultTenantId, "supplier", file);
+      const filled = Object.entries(fields).filter(([, value]) => value);
+      if (!filled.length) { setSupplierAssistMessage("A IA não encontrou dados de fornecedor neste documento."); return; }
+      setSupplierForm((form) => ({
+        ...form,
+        ...Object.fromEntries(filled),
+        address: fields.address ? toTitleCaseBR(fields.address) : form.address,
+        bank: fields.bank ? toTitleCaseBR(fields.bank) : form.bank,
+        contactName: fields.contactName ? toTitleCaseBR(fields.contactName) : form.contactName,
+        name: fields.name ? toTitleCaseBR(fields.name) : form.name,
+      }));
+      if (fields.document) lastSupplierLookup.current = fields.document.replace(/\D/g, "");
+      setSupplierAssistMessage(`IA preencheu ${filled.length} campo(s). Confira antes de salvar.`);
+    } catch (error) {
+      setSupplierAssistMessage(error instanceof Error ? error.message : "Não foi possível ler o documento.");
+    } finally {
+      setSupplierAssistBusy(false);
+    }
+  }
+
+  async function readPurchaseDocument(file: File) {
+    setPurchaseAssistBusy(true);
+    setPurchaseAssistMessage("A IA está lendo o documento...");
+    try {
+      const fields = await extractDocument(defaultTenantId, "purchase", file);
+      const supplierDigits = fields.supplierDocument.replace(/\D/g, "");
+      const normalizedName = fields.supplierName.toLocaleLowerCase("pt-BR");
+      const matchedSupplier = supplierList.find((supplier) => (supplierDigits && supplier.document?.replace(/\D/g, "") === supplierDigits) || (normalizedName && supplier.name.toLocaleLowerCase("pt-BR") === normalizedName));
+      const dueDates = fields.dueDates;
+      setPurchaseForm((form) => ({
+        ...form,
+        dailyInterestAmount: fields.dailyInterestAmount || form.dailyInterestAmount,
+        dailyInterestPercent: fields.dailyInterestPercent || form.dailyInterestPercent,
+        description: fields.description ? toTitleCaseBR(fields.description) : form.description,
+        dueDate: dueDates[0] || form.dueDate,
+        installmentDueDates: dueDates.length ? dueDates : form.installmentDueDates,
+        installments: dueDates.length ? String(dueDates.length) : form.installments,
+        invoiceNumber: fields.invoiceNumber || form.invoiceNumber,
+        issueDate: fields.issueDate || form.issueDate,
+        lateFeeAmount: fields.lateFeeAmount || form.lateFeeAmount,
+        lateFeePercent: fields.lateFeePercent || form.lateFeePercent,
+        protestAfterDays: fields.protestAfterDays || form.protestAfterDays,
+        supplier: matchedSupplier?.name || form.supplier,
+        total: fields.total || form.total,
+      }));
+      const supplierNote = matchedSupplier
+        ? ` Fornecedor encontrado: ${matchedSupplier.name}.`
+        : fields.supplierName ? ` Fornecedor "${fields.supplierName}" não está cadastrado; cadastre ou escolha na lista.` : "";
+      setPurchaseAssistMessage(`IA preencheu a compra.${supplierNote} Loja e categoria escolha manualmente. Confira tudo antes de lançar.`);
+    } catch (error) {
+      setPurchaseAssistMessage(error instanceof Error ? error.message : "Não foi possível ler o documento.");
+    } finally {
+      setPurchaseAssistBusy(false);
     }
   }
 
@@ -601,9 +723,9 @@ export function OrquestraHubApp() {
   }
 
   async function removeSupplier(supplier: Supplier) {
-    const linked = purchaseList.some((item) => item.supplier === supplier.name) || accountList.some((item) => item.supplier === supplier.name);
-    if (linked) { setFormErrors((errors) => ({ ...errors, supplier: "Este fornecedor possui compras ou contas vinculadas e não pode ser excluído." })); return; }
-    if (!window.confirm(`Excluir o fornecedor ${supplier.name}?`)) return;
+    const linkedCount = purchaseList.filter((item) => item.supplier === supplier.name).length + accountList.filter((item) => item.supplier === supplier.name).length;
+    const warning = linkedCount ? `\n\nEle aparece em ${linkedCount} compra(s)/conta(s). Esses lançamentos continuam no sistema com o nome "${supplier.name}".` : "";
+    if (!window.confirm(`Excluir o fornecedor ${supplier.name} do cadastro?${warning}`)) return;
     if (firebaseReady && user?.id !== demoUserId) await deleteSupplier(defaultTenantId, supplier.id);
     setSupplierList((items) => items.filter((item) => item.id !== supplier.id));
     setFormErrors((errors) => ({ ...errors, supplier: "" }));
@@ -711,7 +833,7 @@ export function OrquestraHubApp() {
       setFormErrors((errors) => ({ ...errors, purchase: "Informe o vencimento de todas as parcelas." }));
       return;
     }
-    const installmentAmount = total / installments;
+    const installmentAmounts = splitCents(total, installments);
     const purchaseId = crypto.randomUUID();
     const selectedCategory = financialCategories.find((category) => category.id === purchaseForm.categoryId);
     const newPurchase: Omit<Purchase, "id"> = {
@@ -724,7 +846,7 @@ export function OrquestraHubApp() {
       total: money.format(total),
     };
     const newAccounts: Omit<AccountPayable, "id">[] = Array.from({ length: installments }, (_, index) => ({
-      amount: money.format(installmentAmount),
+      amount: money.format(installmentAmounts[index]),
       categoryColor: selectedCategory?.color,
       categoryId: selectedCategory?.id,
       categoryName: selectedCategory?.name,
@@ -777,7 +899,8 @@ export function OrquestraHubApp() {
       ]);
       setInvoiceFile(null);
       setBoletoFiles([]);
-      setPurchaseForm((form) => ({ ...form, categoryId: "" }));
+      setPurchaseForm((form) => emptyPurchaseForm(form.store, form.supplier));
+      setPurchaseAssistMessage("");
       setFormErrors((errors) => ({ ...errors, purchase: attachmentError ? "Compra salva. Alguns anexos não foram enviados; tente anexar novamente pela nota." : "" }));
       if (attachmentError) return;
     } catch {
@@ -790,6 +913,35 @@ export function OrquestraHubApp() {
       metadata: { module: "financeiro" },
     });
     setShowPurchaseForm(false);
+  }
+
+  /** Recupera compras que foram salvas sem as parcelas (falha antiga ao lançar sem categoria). */
+  async function generatePurchaseInstallments(purchase: Purchase, firstDueDate: string) {
+    if (!user || !firstDueDate) return;
+    if (accountList.some((account) => account.purchaseId === purchase.id)) return;
+    const installments = Math.max(1, Number(purchase.installments) || 1);
+    const amounts = splitCents(parseBRL(purchase.total), installments);
+    const accounts: Omit<AccountPayable, "id">[] = Array.from({ length: installments }, (_, index) => ({
+      amount: money.format(amounts[index]),
+      dueDate: addMonths(firstDueDate, index),
+      installment: `${index + 1}/${installments}`,
+      invoiceNumber: purchase.invoiceNumber,
+      purchaseId: purchase.id,
+      status: "Aberto" as const,
+      store: purchase.store,
+      supplier: purchase.supplier,
+    }));
+    try {
+      const persist = firebaseReady && user.id !== demoUserId;
+      const ids = persist ? await createAccountsForPurchase(defaultTenantId, purchase.id, accounts) : null;
+      setAccountList((current) => [...accounts.map((account, index) => ({ ...account, id: ids?.[index] || `${purchase.id}-${index + 1}` })), ...current]);
+      await recordChange(defaultTenantId, user, "criou", "compra", purchase.id, {
+        details: `Parcelas geradas para a nota ${purchase.invoiceNumber} · ${purchase.supplier} · ${installments} parcela(s)`,
+        metadata: { module: "financeiro" },
+      });
+    } catch {
+      setFormErrors((errors) => ({ ...errors, purchase: "Não foi possível gerar as parcelas desta compra. Tente novamente." }));
+    }
   }
 
   async function addFixedExpense() {
@@ -874,7 +1026,7 @@ export function OrquestraHubApp() {
   async function updateAccountReceivableFromForm(account: AccountReceivable, form: AccountReceivableForm) {
     if (!user) throw new Error("Entre novamente antes de editar o recebimento.");
     const amount = money.format(parseMoney(form.amount));
-    const updates: Partial<AccountReceivable> = { amount, categoryName: form.categoryName || undefined, description: toTitleCaseBR(form.description), dueDate: dateInputToBR(form.dueDate), invoiceNumber: form.invoiceNumber || undefined, issueDate: form.issueDate ? dateInputToBR(form.issueDate) : undefined, notes: form.notes || undefined, payerDocument: form.payerDocument || undefined, payerEmail: form.payerEmail || undefined, payerName: toTitleCaseBR(form.payerName), payerPhone: form.payerPhone || undefined, paymentMethod: form.paymentMethod || undefined, recurring: form.recurring, remainingAmount: money.format(Math.max(parseMoney(amount) - parseMoney(account.receivedAmount || "R$ 0,00"), 0)), status: account.status === "Recebido" ? account.status : "A receber", store: form.store };
+    const updates: Partial<AccountReceivable> = { amount, categoryName: form.categoryName || undefined, description: toTitleCaseBR(form.description), dueDate: dateInputToBR(form.dueDate), invoiceNumber: form.invoiceNumber || undefined, issueDate: form.issueDate ? dateInputToBR(form.issueDate) : undefined, notes: form.notes || undefined, payerDocument: form.payerDocument || undefined, payerEmail: form.payerEmail || undefined, payerName: toTitleCaseBR(form.payerName), payerPhone: form.payerPhone || undefined, paymentMethod: form.paymentMethod || undefined, recurring: form.recurring, remainingAmount: money.format(Math.max(parseMoney(amount) - parseMoney(account.receivedAmount || "R$ 0,00"), 0)), status: receivableStatusAfterEdit(account, amount), store: form.store };
     if (firebaseReady && user.id !== demoUserId) await updateAccountReceivable(defaultTenantId, account.id, updates);
     setAccountReceivableList((items) => items.map((item) => item.id === account.id ? { ...item, ...updates } : item));
     await recordChange(defaultTenantId, user, "editou", "conta a receber", account.id, { details: `${account.payerName} · Antes: ${account.amount} · Depois: ${amount}`, metadata: { module: "contas-a-receber" } });
@@ -1085,6 +1237,55 @@ export function OrquestraHubApp() {
     setPaymentError("");
   }
 
+  function requestUndoPayment(account: AccountPayable) {
+    if (!window.confirm(`Desfazer a baixa de ${account.supplier}, parcela ${account.installment}, no valor de ${account.amount}? A conta volta a ficar em aberto.`)) return;
+    setUndoPaymentTarget(account);
+  }
+
+  async function confirmUndoPayment(reason: string) {
+    if (!undoPaymentTarget) return;
+    const account = undoPaymentTarget;
+    const status: "Aberto" | "Atrasado" = accountDueTime(account.dueDate) < todaySaoPaulo().getTime() ? "Atrasado" : "Aberto";
+    if (firebaseReady && user?.id !== demoUserId) await undoAccountPayment(defaultTenantId, account.id, status);
+    setAccountList((items) => items.map((item) => item.id === account.id ? { ...item, paidAt: undefined, status } : item));
+    setUndoPaymentTarget(null);
+    await recordChange(defaultTenantId, user, "editou", "conta", account.id, {
+      details: `Baixa desfeita: ${financialAuditDetails(account)} | Motivo: ${reason}`,
+      metadata: { module: "financeiro" },
+    });
+  }
+
+  function requestDeletePurchase(purchase: Purchase) {
+    const linked = accountList.filter((item) => item.purchaseId === purchase.id);
+    const paid = linked.filter((item) => item.status === "Pago").length;
+    const paidWarning = paid ? `\n\nAtenção: ${paid} parcela(s) já estão pagas e também serão excluídas.` : "";
+    if (!window.confirm(`Excluir a compra ${purchase.invoiceNumber || ""} de ${purchase.supplier} (${purchase.total})?\n\nSerão excluídas também ${linked.length} parcela(s) em Contas a pagar e os anexos.${paidWarning}`)) return;
+    setDeletePurchaseTarget(purchase);
+  }
+
+  async function confirmDeletePurchase(reason: string) {
+    if (!deletePurchaseTarget) return;
+    const purchase = deletePurchaseTarget;
+    const linked = accountList.filter((item) => item.purchaseId === purchase.id);
+    try {
+      if (firebaseReady && user?.id !== demoUserId) {
+        await deletePurchaseWithAccounts(defaultTenantId, purchase.id, linked.map((item) => item.id));
+        const paths = [purchase.invoiceAttachment?.path, ...(purchase.boletoAttachments || []).map((file) => file.path)].filter((path): path is string => Boolean(path));
+        await Promise.all(paths.map((path) => deletePurchaseAttachment(path).catch(() => undefined)));
+      }
+    } catch {
+      throw new Error("Não foi possível excluir a compra. Verifique sua conexão e tente novamente.");
+    }
+    const linkedIds = new Set(linked.map((item) => item.id));
+    setPurchaseList((items) => items.filter((item) => item.id !== purchase.id));
+    setAccountList((items) => items.filter((item) => !linkedIds.has(item.id)));
+    setDeletePurchaseTarget(null);
+    await recordChange(defaultTenantId, user, "excluiu", "compra", purchase.id, {
+      details: `Compra ${purchase.invoiceNumber || "sem nota"} · ${purchase.supplier} · ${purchase.total} · ${linked.length} parcela(s) | Motivo: ${reason}`,
+      metadata: { module: "financeiro" },
+    });
+  }
+
   function requestDeleteAccountPayable(account: AccountPayable) {
     if (!window.confirm(`Excluir o lançamento de ${account.supplier}, parcela ${account.installment}, no valor de ${account.amount}? Esta ação não apaga a recorrência fixa nem a nota de origem.`)) return;
     setDeleteTarget(account);
@@ -1230,9 +1431,33 @@ export function OrquestraHubApp() {
     setHasSessionChanges(true);
   }
 
+  async function deleteInvites(codes: string[]) {
+    try {
+      const deleted = await deleteClosedInvites(defaultTenantId, codes);
+      setInvites((items) => items.filter((item) => !deleted.includes(item.code)));
+      setHasSessionChanges(true);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Não foi possível excluir os convites.");
+    }
+  }
+
+  async function removeUserAccess(target: AppUser) {
+    if (!window.confirm(`Remover o acesso de ${target.name || target.email} a esta empresa? A pessoa perde o acesso imediatamente; os lançamentos feitos por ela continuam no sistema.`)) return;
+    const deleteLogin = isPlatformAdmin(user)
+      && window.confirm(`Também apagar a conta de login de ${target.email}? Só é apagada se ela não tiver acesso a outra empresa. Depois disso, um novo convite cria um login novo.`);
+    try {
+      const result = await removeTenantUserAccess(defaultTenantId, target.id, deleteLogin);
+      setTenantUsers((items) => items.filter((item) => item.id !== target.id));
+      setHasSessionChanges(true);
+      if (deleteLogin && !result.loginDeleted) window.alert("Acesso removido. O login não foi apagado porque a pessoa ainda tem acesso a outra empresa.");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Não foi possível remover o acesso.");
+    }
+  }
+
   function exportFilteredAccounts() {
     const header = ["Fornecedor", "Categoria", "Loja", "Parcela", "Vencimento", "Valor", "Status", "Pago em", "Comprovante"];
-    const rows = filteredAccounts.map((account) => [
+    const rows = realFilteredAccounts.map((account) => [
       account.supplier,
       account.categoryName || "",
       account.store,
@@ -1296,7 +1521,9 @@ export function OrquestraHubApp() {
       }
       setEditTarget(null);
       await recordChange(defaultTenantId, user, "editou", editTarget.kind, editTarget.item.id, editAuditDetails);
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/^(Senha incorreta|Confirmação com o Google)/.test(message)) throw error;
       throw new Error("Não foi possível salvar a edição. Verifique sua conexão e tente novamente.");
     }
   }
@@ -1363,6 +1590,14 @@ export function OrquestraHubApp() {
     await recordChange(company.tenantId, { ...user, ...company }, "criou", "empresa", company.tenantId);
   }
 
+  async function joinCompany(inviteCode: string) {
+    if (!user || user.id === demoUserId) throw new Error("Indisponível no modo demo.");
+    const company = await joinCompanyWithInvite(user, inviteCode);
+    setCompanies((items) => [...items.filter((item) => item.tenantId !== company.tenantId), company]);
+    activateCompany(company);
+    await recordChange(company.tenantId, { ...user, ...company }, "criou", "acesso via convite", user.id);
+  }
+
   async function importBackup(payload: BackupPayload, mode: BackupRestoreMode, password: string) {
     if (!user || user.id === demoUserId || !canManageUsers(user.role)) throw new Error("Permissão negada.");
     await verifyCurrentPassword(password);
@@ -1419,7 +1654,7 @@ export function OrquestraHubApp() {
 
   const blockedByStatus = ["pausado", "vencido", "bloqueado", "cancelado"].includes(user.subscriptionStatus || "");
   const blockedByBillingDate = isBlockedByBillingDate(user);
-  if (user.id !== demoUserId && !isPlatformAdmin(user) && (blockedByStatus || blockedByBillingDate)) return <SubscriptionBlocked user={user} />;
+  if (user.id !== demoUserId && !isPlatformAdmin(user) && (blockedByStatus || blockedByBillingDate)) return <SubscriptionBlocked onLogout={handleLogout} user={user} />;
 
   const canWrite = roleCanWrite(user.role);
   const plan = getPlanRules(user.planId);
@@ -1566,21 +1801,23 @@ export function OrquestraHubApp() {
         </Section>
 
         <Section description="Cadastro central de fornecedores." id="fornecedores" title="Fornecedores">
+          <SuppliersSummary accounts={accountList} purchases={purchaseList} />
           {canWrite ? <div className="mb-4 flex justify-end"><button className="inline-flex h-11 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800" onClick={() => setShowSupplierForm((visible) => !visible)} type="button">{showSupplierForm ? <X size={18} /> : <Plus size={18} />}{showSupplierForm ? "Cancelar cadastro" : "Cadastrar novo fornecedor"}</button></div> : null}
           {showSupplierForm ? <div className="mb-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-4">
-            <TextField label="Nome" onBlur={() => setSupplierForm((form) => ({ ...form, name: toTitleCaseBR(form.name) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, name: toTitleCaseBR(event.target.value) }))} placeholder="Nome do Fornecedor" value={supplierForm.name} />
-            <TextField label="CNPJ" onChange={(event) => setSupplierForm((form) => ({ ...form, document: formatCnpj(event.target.value) }))} placeholder="00.000.000/0000-00" value={supplierForm.document} />
-            <TextField label="Pessoa de contato" onBlur={() => setSupplierForm((form) => ({ ...form, contactName: toTitleCaseBR(form.contactName) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, contactName: toTitleCaseBR(event.target.value) }))} placeholder="Nome do contato" value={supplierForm.contactName} />
+            <div className="md:col-span-4"><DocumentAiReader busy={supplierAssistBusy} description="Envie nota fiscal, boleto ou cartão CNPJ do fornecedor e a IA preenche o cadastro." message={supplierAssistMessage} onFile={(file) => void readSupplierDocument(file)} title="Ler documento com IA" /></div>
+            <TextField label="Nome" onBlur={() => setSupplierForm((form) => ({ ...form, name: toTitleCaseBR(form.name) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, name: toTitleCaseTypingBR(event.target.value) }))} placeholder="Nome do Fornecedor" value={supplierForm.name} />
+            <TextField label="CNPJ" onChange={(event) => { const document = formatCnpj(event.target.value); setSupplierForm((form) => ({ ...form, document })); void lookupSupplierCnpj(document); }} placeholder="00.000.000/0000-00" value={supplierForm.document} />
+            <TextField label="Pessoa de contato" onBlur={() => setSupplierForm((form) => ({ ...form, contactName: toTitleCaseBR(form.contactName) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, contactName: toTitleCaseTypingBR(event.target.value) }))} placeholder="Nome do contato" value={supplierForm.contactName} />
             <TextField label="Telefone" onChange={(event) => setSupplierForm((form) => ({ ...form, phone: formatPhone(event.target.value) }))} placeholder="(00) 00000-0000" value={supplierForm.phone} />
             <TextField label="E-mail" onChange={(event) => setSupplierForm((form) => ({ ...form, email: event.target.value }))} placeholder="financeiro@fornecedor.com" type="email" value={supplierForm.email} />
-            <TextField label="Endereço" onBlur={() => setSupplierForm((form) => ({ ...form, address: toTitleCaseBR(form.address) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, address: toTitleCaseBR(event.target.value) }))} placeholder="Rua, número e cidade" value={supplierForm.address} />
+            <TextField label="Endereço" onBlur={() => setSupplierForm((form) => ({ ...form, address: toTitleCaseBR(form.address) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, address: toTitleCaseTypingBR(event.target.value) }))} placeholder="Rua, número e cidade" value={supplierForm.address} />
             <label className="block"><span className="text-sm font-medium text-slate-700">Forma de pagamento</span><select className="mt-2 h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" onChange={(event) => setSupplierForm((form) => ({ ...form, paymentMethod: event.target.value as NonNullable<Supplier["paymentMethod"]> }))} value={supplierForm.paymentMethod}><option>PIX</option><option>Boleto</option><option>Transferência</option><option>Dinheiro</option><option>Cartão</option></select></label>
             <TextField label="Chave PIX" onChange={(event) => setSupplierForm((form) => ({ ...form, pixKey: event.target.value }))} placeholder="CPF, CNPJ, e-mail ou chave" value={supplierForm.pixKey} />
-            <TextField label="Banco" onBlur={() => setSupplierForm((form) => ({ ...form, bank: toTitleCaseBR(form.bank) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, bank: toTitleCaseBR(event.target.value) }))} placeholder="Nome do banco" value={supplierForm.bank} />
+            <TextField label="Banco" onBlur={() => setSupplierForm((form) => ({ ...form, bank: toTitleCaseBR(form.bank) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, bank: toTitleCaseTypingBR(event.target.value) }))} placeholder="Nome do banco" value={supplierForm.bank} />
             <TextField label="Agência" onChange={(event) => setSupplierForm((form) => ({ ...form, agency: event.target.value }))} placeholder="0000" value={supplierForm.agency} />
             <TextField label="Conta" onChange={(event) => setSupplierForm((form) => ({ ...form, account: event.target.value }))} placeholder="00000-0" value={supplierForm.account} />
-            <TextField label="Condição de pagamento" onBlur={() => setSupplierForm((form) => ({ ...form, paymentTerms: toTitleCaseBR(form.paymentTerms) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, paymentTerms: toTitleCaseBR(event.target.value) }))} placeholder="Ex.: 30/60/90 dias" value={supplierForm.paymentTerms} />
-            <div className="md:col-span-2"><TextField label="Observações" onBlur={() => setSupplierForm((form) => ({ ...form, notes: toTitleCaseBR(form.notes) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, notes: toTitleCaseBR(event.target.value) }))} placeholder="Dados importantes para compras e pagamentos" value={supplierForm.notes} /></div>
+            <TextField label="Condição de pagamento" onBlur={() => setSupplierForm((form) => ({ ...form, paymentTerms: toTitleCaseBR(form.paymentTerms) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, paymentTerms: toTitleCaseTypingBR(event.target.value) }))} placeholder="Ex.: 30/60/90 dias" value={supplierForm.paymentTerms} />
+            <div className="md:col-span-2"><TextField label="Observações" onBlur={() => setSupplierForm((form) => ({ ...form, notes: toTitleCaseBR(form.notes) }))} onChange={(event) => setSupplierForm((form) => ({ ...form, notes: toTitleCaseTypingBR(event.target.value) }))} placeholder="Dados importantes para compras e pagamentos" value={supplierForm.notes} /></div>
             <button
               className="mt-7 h-11 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800"
               onClick={addSupplier}
@@ -1601,12 +1838,15 @@ export function OrquestraHubApp() {
               value={supplierSearch}
             />
           </div>
-          <SuppliersTable onDelete={canWrite ? removeSupplier : undefined} onEdit={canWrite ? (item) => setEditTarget({ kind: "supplier", item }) : undefined} suppliers={filteredSuppliers} />
+          <SuppliersTable onDelete={canWrite ? removeSupplier : undefined} onEdit={canWrite ? (item) => setEditTarget({ kind: "supplier", item }) : undefined} suppliers={suppliersWithOpen} />
         </Section>
 
         <Section description="Lance a nota e gere parcelas automaticamente." id="compras" title="Compras e notas">
           {canWrite ? <div className="mb-4 flex justify-end"><button className="inline-flex h-11 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800" onClick={() => setShowPurchaseForm((visible) => !visible)} type="button">{showPurchaseForm ? <X size={18} /> : <Plus size={18} />}{showPurchaseForm ? "Cancelar lançamento" : "Cadastrar nova compra"}</button></div> : null}
           {showPurchaseForm ? <PurchaseForm
+            aiBusy={purchaseAssistBusy}
+            aiMessage={purchaseAssistMessage}
+            onAiFile={(file) => void readPurchaseDocument(file)}
             boletoFiles={boletoFiles}
             categoryError={formErrors.category}
             categoryOptions={financialCategories.filter((category) => category.active).map((category) => ({ id: category.id, name: category.name }))}
@@ -1632,26 +1872,32 @@ export function OrquestraHubApp() {
             />
           </div>
           <PurchasesTable
+            onDelete={canWrite ? requestDeletePurchase : undefined}
             onDeleteBoleto={canWrite ? removeBoletoAttachment : undefined}
             onDeleteInvoice={canWrite ? removeInvoiceAttachment : undefined}
             onEdit={canWrite ? (item) => setEditTarget({ kind: "purchase", item }) : undefined}
             onReplaceInvoice={canWrite ? replaceInvoiceAttachment : undefined}
             purchases={filteredPurchases}
+            missingInstallmentIds={purchasesWithoutAccounts}
+            onGenerateInstallments={canWrite ? generatePurchaseInstallments : undefined}
           />
         </Section>
 
         <Section description="Controle vencimento, baixa e status." id="contas-a-pagar" title="Contas a pagar">
           <AccountsPayableFilters
             filters={accountFilters}
+            monthOptions={monthOptionsFromAccounts([...accountList, ...projectedFixedAccounts].map((account) => account.dueDate))}
             onChange={setAccountFilters}
             storeOptions={storeList.map((store) => store.name)}
             supplierOptions={supplierList.map((supplier) => supplier.name)}
           />
           <AccountsPayableSummary items={accountSummary} />
+          <PayablesSummary accounts={accountList} projected={projectedFixedAccounts} />
           <AccountsPayableExport onExport={exportFilteredAccounts} />
           <AccountsPayableTable
             accounts={filteredAccounts}
             onDelete={canWrite ? requestDeleteAccountPayable : undefined}
+            onUndoPaid={canWrite ? requestUndoPayment : undefined}
             onEdit={canWrite ? (item) => setEditTarget({ kind: "account", item }) : undefined}
             onMarkPaid={canWrite ? requestMarkPaid : undefined}
             onReceiptSelected={canWrite ? handleReceiptSelected : undefined}
@@ -1661,6 +1907,7 @@ export function OrquestraHubApp() {
         </Section>
 
         <Section description="Controle entradas, parcelas, recebimentos e baixas sem alterar Contas a pagar." id="contas-a-receber" title="Contas a receber">
+          <ReceivablesSummary receivables={accountReceivableList} />
           <AccountsReceivablePanel
             accounts={accountReceivableList}
             canWrite={canWrite}
@@ -1678,6 +1925,7 @@ export function OrquestraHubApp() {
         </Section>
 
         <Section description="Cadastre despesas recorrentes e gere automaticamente a conta do mês com antecedência de alerta." id="despesas-fixas" title="Despesas fixas">
+          <FixedExpensesSummary accounts={accountList} expenses={fixedExpenses.filter((expense) => expense.active !== false)} />
           <FixedExpensesPanel canWrite={canWrite} error={formErrors.fixedExpense} expenses={fixedExpenses.filter((expense) => expense.active !== false)} form={fixedExpenseForm} onChange={setFixedExpenseForm} onDelete={removeFixedExpense} onEdit={(item) => setEditTarget({ kind: "fixedExpense", item })} onSubmit={addFixedExpense} storeOptions={storeList.map((store) => store.name)} />
         </Section>
 
@@ -1695,10 +1943,10 @@ export function OrquestraHubApp() {
           <div className="space-y-5">
             {canManageUsers(user.role) ? <>
               <CollapsibleSettingsBlock defaultOpen description="Gerencie empresas vinculadas e escolha o ambiente ativo." storageKey="settings-companies-open" title="Empresas e ambientes">
-                <CompaniesPanel companies={companies} currentTenantId={user.tenantId} onCreate={addCompany} onSelect={changeCompany} />
+                <CompaniesPanel companies={companies} currentTenantId={user.tenantId} onCreate={addCompany} onJoin={joinCompany} onSelect={changeCompany} />
               </CollapsibleSettingsBlock>
               <CollapsibleSettingsBlock description="Convide usuários e defina quem pode administrar, lançar ou apenas consultar." storageKey="settings-users-open" title="Usuários e permissões">
-                <UsersPanel currentUserId={user.id} invites={invites} onCancelInvite={removeInvite} onCreateInvite={generateInvite} onRoleChange={changeUserRole} userLimit={plan.userLimit} users={tenantUsers} />
+                <UsersPanel currentUserId={user.id} invites={invites} onCancelInvite={removeInvite} onDeleteInvites={deleteInvites} onRemoveUser={removeUserAccess} onCreateInvite={generateInvite} onRoleChange={changeUserRole} userLimit={plan.userLimit} users={tenantUsers} />
               </CollapsibleSettingsBlock>
               <CollapsibleSettingsBlock description="Baixe ou importe dados da empresa atual com cuidado." storageKey="settings-backup-open" title="Backup e exportação">
                 <BackupPanel data={backupData} onImport={importBackup} />
@@ -1741,7 +1989,9 @@ export function OrquestraHubApp() {
         onConfirm={confirmReceiveAccount}
         saving={receivableReceiveSaving}
       />
-      {editTarget ? <EditModal fields={editFields(editTarget)} onClose={() => setEditTarget(null)} onSave={saveEdit} passwordRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} reasonRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} title={`Editar ${editTarget.kind === "store" ? "loja" : editTarget.kind === "supplier" ? "fornecedor" : editTarget.kind === "purchase" ? "nota" : editTarget.kind === "fixedExpense" ? "despesa fixa" : "conta a pagar"}`} /> : null}
+      {editTarget ? <EditModal fields={editFields(editTarget)} onClose={() => setEditTarget(null)} onSave={saveEdit} passwordRequired={editTarget.kind === "account" && editTarget.item.status === "Pago" && (user?.id === demoUserId || currentUserHasPassword())} reasonRequired={editTarget.kind === "account" && editTarget.item.status === "Pago"} title={`Editar ${editTarget.kind === "store" ? "loja" : editTarget.kind === "supplier" ? "fornecedor" : editTarget.kind === "purchase" ? "nota" : editTarget.kind === "fixedExpense" ? "despesa fixa" : "conta a pagar"}`} /> : null}
+      {undoPaymentTarget ? <ReasonModal description={`A conta volta para em aberto e a ação fica registrada na Auditoria. Conta: ${financialAuditDetails(undoPaymentTarget)}`} onCancel={() => setUndoPaymentTarget(null)} onConfirm={confirmUndoPayment} title="Motivo para desfazer a baixa" /> : null}
+      {deletePurchaseTarget ? <ReasonModal description={`A compra, as parcelas e os anexos serão excluídos e a ação fica registrada na Auditoria. Compra: ${deletePurchaseTarget.invoiceNumber || "sem nota"} · ${deletePurchaseTarget.supplier} · ${deletePurchaseTarget.total}`} onCancel={() => setDeletePurchaseTarget(null)} onConfirm={confirmDeletePurchase} title="Motivo da exclusão da compra" /> : null}
       {deleteTarget ? <ReasonModal description={`A exclusão será registrada no histórico financeiro. Conta: ${financialAuditDetails(deleteTarget)}`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDeleteAccountPayable} title="Motivo da exclusão" /> : null}
       <ReleaseNotesModal error={releaseNotesError} notes={currentReleaseNotes} onConfirm={confirmReleaseNotes} onDismiss={() => setReleaseNotesOpen(false)} open={releaseNotesOpen} saving={releaseNotesSaving} />
     </AppShell>

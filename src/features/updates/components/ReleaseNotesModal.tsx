@@ -34,7 +34,7 @@ export function ReleaseNotesModal({
               <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-300"><span className="rounded-full bg-white/10 px-2 py-0.5 font-semibold text-cyan-100">v{notes.version}</span><Clock3 size={14} /> Publicada em {notes.publishedAt}</p>
             </div>
           </div>
-          <button aria-label="Ler depois" className="rounded-md p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white" onClick={onDismiss} title="Ler depois" type="button"><X size={20} /></button>
+          <button aria-label="Fechar e marcar como lido" className="rounded-md p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white" disabled={saving} onClick={() => void onConfirm()} title="Fechar e marcar como lido" type="button"><X size={20} /></button>
         </header>
         <div className="max-h-[calc(100vh-14rem)] overflow-y-auto p-5 sm:p-7">
           <p className="text-sm leading-6 text-slate-600">{notes.intro}</p>

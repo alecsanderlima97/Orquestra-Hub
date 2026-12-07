@@ -42,6 +42,8 @@ function normalizeCnpjData(data: Record<string, unknown>, source: "brasilapi" | 
     documentType: "CNPJ",
     legalName: String(legalName || ""),
     neighborhood: String(data.bairro || ""),
+    phone: String((source === "brasilapi" ? data.ddd_telefone_1 : data.telefone) || "").split("/")[0].trim(),
+    publicEmail: String(data.email || "").trim().toLowerCase(),
     state: String(data.uf || ""),
     tradeName: String(tradeName || ""),
   };

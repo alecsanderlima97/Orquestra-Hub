@@ -1,85 +1,8 @@
 import { NextResponse } from "next/server";
-import type { Firestore } from "firebase-admin/firestore";
-import { currentRenewalMonth, getPlanRules } from "@/features/plans/planRules";
-import { firebaseAdmin } from "@/lib/firebase/admin";
+import { authorizeCompany, extractText, refundCredit, reserveCredit, usageCost } from "@/lib/ai/openaiServer";
+import type { firebaseAdmin } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
-
-const OPENAI_INPUT_USD_PER_1M = 0.05;
-const OPENAI_OUTPUT_USD_PER_1M = 0.4;
-
-function extractText(data: { output_text?: string; output?: Array<{ content?: Array<{ text?: string }> }> }) {
-  if (typeof data.output_text === "string" && data.output_text.trim()) return data.output_text.trim();
-  return (data.output || [])
-    .flatMap((item) => item.content || [])
-    .map((content) => content.text || "")
-    .filter(Boolean)
-    .join("\n\n")
-    .trim();
-}
-
-function usageCost(usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number }) {
-  const inputTokens = Number(usage?.input_tokens || 0);
-  const outputTokens = Number(usage?.output_tokens || 0);
-  const totalTokens = Number(usage?.total_tokens || inputTokens + outputTokens);
-  return {
-    estimatedCostUsd: (inputTokens / 1000000) * OPENAI_INPUT_USD_PER_1M + (outputTokens / 1000000) * OPENAI_OUTPUT_USD_PER_1M,
-    inputTokens,
-    outputTokens,
-    totalTokens,
-  };
-}
-
-async function authorizeCompany(request: Request, tenantId: string) {
-  const admin = firebaseAdmin();
-  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!admin || !token || !tenantId) return null;
-  const decoded = await admin.auth.verifyIdToken(token);
-  const member = await admin.db.doc(`tenants/${tenantId}/users/${decoded.uid}`).get();
-  if (!member.exists) return null;
-  return { admin, user: decoded };
-}
-
-async function reserveCredit(db: Firestore, tenantId: string) {
-  const tenantRef = db.doc(`tenants/${tenantId}`);
-  return db.runTransaction(async (transaction) => {
-    const tenant = await transaction.get(tenantRef);
-    if (!tenant.exists) throw new Error("Empresa não encontrada.");
-    const plan = getPlanRules(tenant.data()?.planId);
-    if (!plan.aiEnabled) throw new Error("Assistente IA não está disponível no plano atual.");
-    const aiCredits = tenant.data()?.aiCredits || {};
-    const month = currentRenewalMonth();
-    const bonus = Math.max(Number(aiCredits.bonus || 0), 0);
-    const shouldRenew = aiCredits.renewalMonth !== month;
-    const currentBalance = shouldRenew ? plan.monthlyAiCredits + bonus : Number.isFinite(Number(aiCredits.balance)) ? Number(aiCredits.balance) : plan.initialAiCredits + bonus;
-    const currentUsed = shouldRenew ? 0 : Number(aiCredits.used || 0);
-    if (currentBalance < 1) throw new Error("IA sem créditos disponíveis. Contrate uma recarga para continuar usando.");
-    const nextBalance = currentBalance - 1;
-    transaction.update(tenantRef, {
-      "aiCredits.balance": nextBalance,
-      "aiCredits.bonus": bonus,
-      "aiCredits.included": plan.monthlyAiCredits,
-      "aiCredits.lastUsedAt": new Date().toISOString(),
-      "aiCredits.renewalMonth": month,
-      "aiCredits.status": "Ativo",
-      "aiCredits.used": currentUsed + 1,
-    });
-    return { balance: nextBalance, used: currentUsed + 1 };
-  });
-}
-
-async function refundCredit(db: Firestore, tenantId: string) {
-  const tenantRef = db.doc(`tenants/${tenantId}`);
-  await db.runTransaction(async (transaction) => {
-    const tenant = await transaction.get(tenantRef);
-    if (!tenant.exists) return;
-    const aiCredits = tenant.data()?.aiCredits || {};
-    transaction.update(tenantRef, {
-      "aiCredits.balance": Number(aiCredits.balance || 0) + 1,
-      "aiCredits.used": Math.max(Number(aiCredits.used || 0) - 1, 0),
-    });
-  });
-}
 
 export async function POST(request: Request) {
   const apiKey = process.env.OPENAI_API_KEY;

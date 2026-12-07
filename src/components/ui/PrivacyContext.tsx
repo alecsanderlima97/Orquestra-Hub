@@ -1,7 +1,7 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 type PrivacyContextValue = {
   hidden: boolean;
@@ -12,12 +12,23 @@ const PrivacyContext = createContext<PrivacyContextValue>({ hidden: false, toggl
 
 export function PrivacyProvider({ children }: { children: ReactNode }) {
   const [hidden, setHidden] = useState(false);
-  const value = useMemo(() => ({ hidden, toggle: () => setHidden((current) => !current) }), [hidden]);
+  useEffect(() => {
+    let saved = false;
+    try { saved = window.localStorage.getItem("orquestra-hide-values") === "1"; } catch { /* sem armazenamento */ }
+    if (saved) queueMicrotask(() => setHidden(true));
+  }, []);
+  const value = useMemo(() => ({
+    hidden,
+    toggle: () => setHidden((current) => {
+      try { window.localStorage.setItem("orquestra-hide-values", current ? "0" : "1"); } catch { /* sem armazenamento */ }
+      return !current;
+    }),
+  }), [hidden]);
 
   return <PrivacyContext.Provider value={value}>{children}</PrivacyContext.Provider>;
 }
 
-export function SensitiveValue({ className = "", showToggle = true, value }: { className?: string; showToggle?: boolean; value: string }) {
+export function SensitiveValue({ className = "", showToggle = false, value }: { className?: string; showToggle?: boolean; value: string }) {
   const { hidden, toggle } = useContext(PrivacyContext);
   const label = hidden ? "Mostrar valores financeiros" : "Ocultar valores financeiros";
 
@@ -29,4 +40,11 @@ export function SensitiveValue({ className = "", showToggle = true, value }: { c
       </button> : null}
     </span>
   );
+}
+
+/** Botão único para ocultar/mostrar todos os valores financeiros. */
+export function PrivacyToggle({ className = "" }: { className?: string }) {
+  const { hidden, toggle } = useContext(PrivacyContext);
+  const label = hidden ? "Mostrar valores" : "Ocultar valores";
+  return <button aria-label={label} aria-pressed={hidden} className={className} onClick={toggle} title={label} type="button">{hidden ? <EyeOff size={18} /> : <Eye size={18} />}</button>;
 }
