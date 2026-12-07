@@ -1,4 +1,4 @@
-import { browserLocalPersistence, createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, GoogleAuthProvider, onAuthStateChanged, reauthenticateWithCredential, reauthenticateWithPopup, setPersistence, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut, updateProfile, type User } from "firebase/auth";
+import { browserLocalPersistence, getRedirectResult,createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, GoogleAuthProvider, onAuthStateChanged, reauthenticateWithCredential, reauthenticateWithPopup, setPersistence, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut, updateProfile, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { defaultPlanId, getPlanRules, normalizePlanId } from "@/features/plans/planRules";
 import { DEFAULT_SUBSCRIPTION_GRACE_DAYS, normalizeSubscriptionGraceDays } from "@/features/billing/subscriptionRules";
@@ -330,11 +330,31 @@ export async function verifyCurrentPassword(password: string) {
   return true;
 }
 
+const authErrorKey = "orquestra-auth-error";
+
+function storeAuthError(error: unknown) {
+  const info = error as { code?: string; message?: string };
+  const detail = String(info?.code || info?.message || "sem-codigo");
+  try { window.sessionStorage.setItem(authErrorKey, detail); } catch {}
+}
+
+/** Lê e limpa o último erro de login ocorrido fora da tela (retorno do Google ou carga do perfil). */
+export function takeStoredAuthError() {
+  try {
+    const value = window.sessionStorage.getItem(authErrorKey) || "";
+    window.sessionStorage.removeItem(authErrorKey);
+    return value;
+  } catch {
+    return "";
+  }
+}
+
 export function listenAuth(callback: (user: AppUser | null) => void) {
   if (!firebaseReady || !auth) {
     callback(null);
     return () => undefined;
   }
+  void getRedirectResult(auth).catch((error) => storeAuthError(error));
   return onAuthStateChanged(auth, (user) => {
     if (!user) {
       callback(null);
@@ -342,8 +362,9 @@ export function listenAuth(callback: (user: AppUser | null) => void) {
     }
     void mapUserWithRole(user, true)
       .then((mapped) => callback(cacheUser(mapped)))
-      .catch(() => {
+      .catch((error) => {
         window.localStorage.removeItem("orquestra-user");
+        storeAuthError(error);
         callback(null);
       });
   }, () => callback(null));

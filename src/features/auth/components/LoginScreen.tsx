@@ -1,11 +1,11 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, BarChart3, Building2, LogIn, Mail, PackageCheck, ReceiptText } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { OrquestraBrand } from "@/components/branding/OrquestraBrand";
 import { TextField } from "@/components/ui/TextField";
 import { firebaseReady } from "@/lib/firebase/config";
-import { loginWithEmail, loginWithGoogle, registerWithEmail, resetPassword } from "../services/authService";
+import { loginWithEmail, loginWithGoogle, registerWithEmail, resetPassword, takeStoredAuthError } from "../services/authService";
 import type { AppUser } from "../types/authTypes";
 
 const demoUser: AppUser = { companyName: "Orquestra Hub Demo", email: "demo@orquestrahub.com", id: "demo-user", name: "Demo Orquestra Hub", role: "Proprietário", tenantId: "demo-orquestra-hub" };
@@ -63,6 +63,11 @@ export function LoginScreen({ onLogin }: { onLogin: (user: AppUser) => void }) {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+
+  useEffect(() => {
+    const stored = takeStoredAuthError();
+    if (stored) queueMicrotask(() => setMessage(googleLoginError({ code: stored })));
+  }, []);
 
   async function finishLogin(user: AppUser) {
     const audio = new Audio("/login_sound.mp3");
