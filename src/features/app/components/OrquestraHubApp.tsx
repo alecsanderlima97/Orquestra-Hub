@@ -514,7 +514,9 @@ export function OrquestraHubApp() {
       const storeMatch = accountFilters.store === "Todas" || account.store === accountFilters.store;
       const supplierMatch = accountFilters.supplier === "Todos" || account.supplier === accountFilters.supplier;
       const monthMatch = matchesMonthFilter(account.dueDate, accountFilters.month);
-      return statusMatch && storeMatch && supplierMatch && monthMatch;
+      const search = (accountFilters.search || "").toLocaleLowerCase("pt-BR").trim();
+      const searchMatch = !search || [account.supplier, account.invoiceNumber, account.store, account.categoryName, account.amount].some((value) => (value || "").toLocaleLowerCase("pt-BR").includes(search));
+      return statusMatch && storeMatch && supplierMatch && monthMatch && searchMatch;
     })
     .toSorted((a, b) => compareDateBR(a.dueDate, b.dueDate));
   // Totais e exportação usam só contas reais: as previstas (despesas fixas futuras) não somam para não duplicar.
@@ -1872,9 +1874,9 @@ export function OrquestraHubApp() {
           /> : null}
           <div className="my-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <TextField
-              label="Buscar nota"
+              label="Buscar compra"
               onChange={(event) => setPurchaseSearch(event.target.value)}
-              placeholder="NF, fornecedor, loja ou data"
+              placeholder="NF, fornecedor, descrição, loja ou data"
               value={purchaseSearch}
             />
           </div>

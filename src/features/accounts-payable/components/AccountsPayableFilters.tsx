@@ -1,8 +1,10 @@
 import { SelectField } from "@/components/ui/SelectField";
+import { TextField } from "@/components/ui/TextField";
 import type { AccountPayable } from "../types/accountPayableTypes";
 
 export type AccountFilters = {
   month: string;
+  search?: string;
   status: "Todos" | AccountPayable["status"];
   store: string;
   supplier: string;
@@ -70,6 +72,15 @@ export function AccountsPayableFilters({
 }) {
   return (
     <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-sm sm:gap-4 sm:p-5 xl:grid-cols-4">
+      <div className="col-span-2 xl:col-span-4">
+        <TextField
+          label="Buscar"
+          onChange={(event) => onChange({ ...filters, search: event.target.value })}
+          placeholder="Fornecedor, NF, loja ou categoria"
+          type="search"
+          value={filters.search || ""}
+        />
+      </div>
       <SelectField
         label="Mês"
         onChange={(month) => onChange({ ...filters, month })}
