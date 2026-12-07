@@ -268,7 +268,7 @@ function Previsao({ accounts, fixedExpenses, today }: { accounts: AccountPayable
     <Panel hint="Quanto vence a partir de hoje em cada prazo (acumulado). Soma parcelas lançadas e despesas fixas previstas." title="Previsão de contas a pagar">
       <div className="mt-4 space-y-2.5">
         {buckets.map((bucket) => (
-          <div className="grid grid-cols-[72px_1fr_auto] items-center gap-3 text-sm" key={bucket.label}>
+          <div className="grid grid-cols-[92px_1fr_auto] items-center gap-3 text-sm" key={bucket.label}>
             <span className="font-medium text-slate-700">{bucket.label}</span>
             <div className="h-3 rounded-full bg-slate-100"><div className="h-3 rounded-full bg-cyan-600" style={{ width: `${(bucket.total / max) * 100}%` }} /></div>
             <span className="text-right"><strong><SensitiveValue value={money.format(bucket.total)} /></strong><span className="block text-[11px] text-slate-500">{bucket.count} conta(s){bucket.fixed ? ` · fixas ${compact.format(bucket.fixed)}` : ""}</span></span>

@@ -21,7 +21,7 @@ function Stat({ label, tone = "text-slate-950", value, hint }: { label: string; 
 }
 
 function Buckets({ buckets }: { buckets: ForecastBucket[] }) {
-  return <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{buckets.map((bucket) => <div className="rounded-md border border-slate-200 px-3 py-2" key={bucket.label}><p className="text-xs text-slate-500">Próximos {bucket.label}</p><SensitiveValue className="text-sm font-semibold text-slate-950" showToggle={false} value={brl(bucket.total)} /><p className="text-[11px] text-slate-500">{bucket.count} conta(s)</p></div>)}</div>;
+  return <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{buckets.map((bucket) => <div className="rounded-md border border-slate-200 px-3 py-2" key={bucket.label}><p className="text-xs text-slate-500">{bucket.label}</p><SensitiveValue className="text-sm font-semibold text-slate-950" showToggle={false} value={brl(bucket.total)} /><p className="text-[11px] text-slate-500">{bucket.count} conta(s){bucket.fixed ? ` · fixas ${brl(bucket.fixed)}` : ""}</p></div>)}</div>;
 }
 
 function isOverdue(dueDate: string, today: Date) {
@@ -46,7 +46,7 @@ export function PayablesSummary({ accounts, projected }: { accounts: AccountPaya
   const paidMonth = real.filter((account) => account.status === "Pago").filter((account) => { const date = parseAnyDate(account.paidAt) || parseAnyDate(account.dueDate); return date ? date.getMonth() === today.getMonth() && date.getFullYear() === today.getFullYear() : false; }).reduce((total, account) => total + parseBRL(account.amount), 0);
   const overdue = real.filter((account) => account.status !== "Pago" && isOverdue(account.dueDate, today)).reduce((total, account) => total + parseBRL(account.amount), 0);
   const buckets = forecastBuckets([...real, ...projected], today);
-  return <Wrap description="Quanto já foi pago e quanto vence em cada prazo (inclui despesas fixas previstas)." storageKey="summary-payables-open" title="Vencimentos por prazo">
+  return <Wrap description="Quanto vence em cada faixa de prazo (não acumula). Inclui as despesas fixas previstas de cada mês." storageKey="summary-payables-open" title="Vencimentos por prazo">
     <div className="grid grid-cols-2 gap-2"><Stat label="Pago neste mês" tone="text-emerald-700" value={paidMonth} /><Stat label="Atrasado" tone="text-rose-700" value={overdue} /></div>
     <Buckets buckets={buckets} />
   </Wrap>;

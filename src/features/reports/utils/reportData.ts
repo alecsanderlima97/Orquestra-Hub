@@ -114,19 +114,26 @@ export function monthlySeries(entries: ReportEntry[], start: Date, end: Date): M
 
 export type ForecastBucket = { label: string; days?: number; months?: number; total: number; count: number; fixed: number };
 
-/** Quanto vence a partir de hoje em cada prazo (acumulado), somando contas em aberto e despesas fixas previstas. */
+/**
+ * Quanto vence em cada faixa de prazo, sem acumular: cada faixa começa onde a anterior termina.
+ * Soma contas em aberto e despesas fixas previstas (a parte fixa vem em `fixed`).
+ */
 export function forecastBuckets(openPayables: AccountPayable[], today: Date): ForecastBucket[] {
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const defs: { label: string; days?: number; months?: number }[] = [
-    { days: 7, label: "7 dias" }, { days: 15, label: "15 dias" }, { days: 30, label: "30 dias" },
-    { label: "2 meses", months: 2 }, { label: "3 meses", months: 3 }, { label: "4 meses", months: 4 },
-    { label: "5 meses", months: 5 }, { label: "6 meses", months: 6 }, { label: "1 ano", months: 12 },
+    { days: 7, label: "Até 7 dias" }, { days: 15, label: "8 a 15 dias" }, { days: 30, label: "16 a 30 dias" },
+    { label: "2º mês", months: 2 }, { label: "3º mês", months: 3 }, { label: "4º mês", months: 4 },
+    { label: "5º mês", months: 5 }, { label: "6º mês", months: 6 }, { label: "7º ao 12º mês", months: 12 },
   ];
+  const open = openPayables.filter((account) => account.status !== "Pago");
+  let from = start.getTime() - 1;
   return defs.map((def) => {
     const end = def.days ? new Date(start.getTime() + def.days * 86400000) : new Date(start.getFullYear(), start.getMonth() + (def.months || 0), start.getDate());
-    const items = openPayables.filter((account) => account.status !== "Pago").filter((account) => {
-      const due = parseAnyDate(account.dueDate);
-      return due ? inRange(due, start, end) : false;
+    const lower = from;
+    from = end.getTime();
+    const items = open.filter((account) => {
+      const due = parseAnyDate(account.dueDate)?.getTime();
+      return due !== undefined && due > lower && due <= end.getTime();
     });
     return {
       ...def,
