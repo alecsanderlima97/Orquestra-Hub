@@ -239,17 +239,22 @@ function financialAuditDetails(account: Pick<AccountPayable, "amount" | "dueDate
   ].filter(Boolean).join(" · ");
 }
 
-function SubscriptionBlocked({ user }: { user: AppUser }) {
-  const status = user.subscriptionStatus || "ativo";
+function SubscriptionBlocked({ onLogout, user }: { onLogout: () => void; user: AppUser }) {
+  const rawStatus = user.subscriptionStatus || "ativo";
+  const status = rawStatus === "ativo" ? "vencido" : rawStatus;
   const message = `Olá, preciso regularizar a assinatura do Orquestra Hub. Empresa: ${user.companyName}. Status: ${status}.`;
   const plan = getPlanRules(user.planId);
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
       <section className="w-full max-w-lg rounded-lg border border-amber-200 bg-white p-7 text-center shadow-xl">
         <h1 className="text-2xl font-bold text-slate-950">Acesso pendente</h1>
-        <p className="mt-3 text-slate-600">Sua assinatura está com status <strong>{status}</strong>. Regularize para continuar usando o sistema.</p>
+        <p className="mt-3 text-slate-600">{rawStatus === "ativo" ? <>O pagamento da assinatura de <strong>{user.companyName}</strong> está vencido.</> : <>A assinatura de <strong>{user.companyName}</strong> está com status <strong>{status}</strong>.</>} Regularize para continuar usando o sistema.</p>
         {canManageUsers(user.role) ? <div className="mt-5 text-left"><SubscriptionPaymentPanel amount={plan.price} nextBillingDate={user.nextBillingDate || ""} onPaid={() => window.location.reload()} planLabel={plan.label} tenantId={user.tenantId} /></div> : null}
-        <a className="mt-5 inline-flex h-11 items-center justify-center rounded-md bg-slate-950 px-5 text-sm font-semibold text-white" href={`https://wa.me/${salesWhatsapp}?text=${encodeURIComponent(message)}`} target="_blank">Regularizar pelo WhatsApp</a>
+        <a className="mt-5 inline-flex h-11 items-center justify-center rounded-md bg-slate-950 px-5 text-sm font-semibold text-white" href={`https://wa.me/${salesWhatsapp}?text=${encodeURIComponent(message)}`} rel="noreferrer" target="_blank">Regularizar pelo WhatsApp</a>
+        <div className="mt-6 border-t border-slate-200 pt-4 text-sm text-slate-600">
+          <p>Conectado como <strong className="break-all">{user.email}</strong></p>
+          <button className="mt-2 font-semibold text-slate-950 underline underline-offset-4" onClick={onLogout} type="button">Sair e entrar com outra conta</button>
+        </div>
       </section>
     </main>
   );
@@ -1656,7 +1661,7 @@ export function OrquestraHubApp() {
 
   const blockedByStatus = ["pausado", "vencido", "bloqueado", "cancelado"].includes(user.subscriptionStatus || "");
   const blockedByBillingDate = isBlockedByBillingDate(user);
-  if (user.id !== demoUserId && !isPlatformAdmin(user) && (blockedByStatus || blockedByBillingDate)) return <SubscriptionBlocked user={user} />;
+  if (user.id !== demoUserId && !isPlatformAdmin(user) && (blockedByStatus || blockedByBillingDate)) return <SubscriptionBlocked onLogout={handleLogout} user={user} />;
 
   const canWrite = roleCanWrite(user.role);
   const plan = getPlanRules(user.planId);
