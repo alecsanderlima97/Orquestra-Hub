@@ -42,7 +42,10 @@ export function FixedExpensesPanel({
 }) {
   const [showForm, setShowForm] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const visibleExpenses = showAll ? expenses : expenses.slice(0, DEFAULT_LIST_LIMIT);
+  const [search, setSearch] = useState("");
+  const term = search.toLocaleLowerCase("pt-BR").trim();
+  const matchedExpenses = term ? expenses.filter((expense) => [expense.name, expense.payee, expense.category, expense.store].some((value) => (value || "").toLocaleLowerCase("pt-BR").includes(term))) : expenses;
+  const visibleExpenses = showAll || term ? matchedExpenses : matchedExpenses.slice(0, DEFAULT_LIST_LIMIT);
   const activeExpenses = expenses.filter((expense) => expense.active !== false);
   const totalMonthly = activeExpenses.reduce((total, expense) => total + parseBRL(expense.amount), 0);
   const totalYearly = totalMonthly * 12;
@@ -101,6 +104,10 @@ export function FixedExpensesPanel({
           </div> : null}
         </div>
       ) : null}
+      <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
+        <TextField label="Buscar despesa" onChange={(event) => setSearch(event.target.value)} placeholder="Nome, favorecido, categoria ou loja" type="search" value={search} />
+        {term && !matchedExpenses.length ? <p className="mt-2 text-sm text-slate-500">Nenhuma despesa encontrada.</p> : null}
+      </div>
       <div className={showAll && expenses.length > DEFAULT_LIST_LIMIT ? "max-h-[680px] overflow-y-auto pr-1" : ""}>
         <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm sm:hidden">
           {visibleExpenses.map((item) => (
@@ -149,7 +156,7 @@ export function FixedExpensesPanel({
           ))}
         </div>
       </div>
-      <ListVisibilityToggle expanded={showAll} onToggle={() => setShowAll((current) => !current)} total={expenses.length} />
+      {term ? null : <ListVisibilityToggle expanded={showAll} onToggle={() => setShowAll((current) => !current)} total={expenses.length} />}
     </div>
   );
 }
