@@ -54,12 +54,13 @@ describe("agregações", () => {
 });
 
 describe("forecastBuckets", () => {
-  it("acumula contas em aberto por prazo a partir de hoje", () => {
+  it("separa contas em aberto por faixa de prazo, sem acumular", () => {
     const today = new Date(2026, 0, 1);
     const buckets = forecastBuckets([ap({ dueDate: "05/01/2026" }), ap({ dueDate: "20/01/2026", fixedExpenseId: "f" }), ap({ dueDate: "10/03/2026" }), ap({ dueDate: "05/01/2026", status: "Pago" })], today);
     const byLabel = Object.fromEntries(buckets.map((bucket) => [bucket.label, bucket]));
-    expect(byLabel["7 dias"].total).toBe(100);
-    expect(byLabel["30 dias"]).toMatchObject({ count: 2, fixed: 100, total: 200 });
-    expect(byLabel["3 meses"].total).toBe(300);
+    expect(byLabel["Até 7 dias"].total).toBe(100);
+    expect(byLabel["16 a 30 dias"]).toMatchObject({ count: 1, fixed: 100, total: 100 });
+    expect(byLabel["3º mês"].total).toBe(100);
+    expect(buckets.reduce((total, bucket) => total + bucket.total, 0)).toBe(300);
   });
 });
