@@ -6,7 +6,8 @@ import type { PlanId } from "@/features/plans/planRules";
 import { auth, db, firebaseReady } from "@/lib/firebase/config";
 import { tenantCollectionPath, tenantPath } from "@/lib/firebase/paths";
 
-export const platformAdminEmails = new Set(["orquestracs@gmail.com"]);
+export { PLATFORM_ADMIN_EMAILS as platformAdminEmails } from "@/lib/platformAdmins";
+import { PLATFORM_ADMIN_EMAILS as platformAdminEmails } from "@/lib/platformAdmins";
 
 export type SubscriptionStatus = NonNullable<AppUser["subscriptionStatus"]>;
 
@@ -182,6 +183,16 @@ export async function listPlatformTenants(): Promise<PlatformTenant[]> {
 export async function updateTenantSubscription(tenantId: string, updates: Partial<Pick<PlatformTenant, "address" | "addressComplement" | "addressNumber" | "billingDay" | "cep" | "city" | "commercialNotes" | "contactEmail" | "contactName" | "contactPhone" | "document" | "documentType" | "graceDays" | "legalName" | "mapUrl" | "monthlyFee" | "name" | "neighborhood" | "nextBillingDate" | "paymentMethod" | "planId" | "startDate" | "state" | "subscriptionStatus" | "tradeName">> & { planId: PlanId; subscriptionStatus: SubscriptionStatus }) {
   if (!firebaseReady || !db) return;
   await updateDoc(doc(db, tenantPath(tenantId)), { ...updates, ...(updates.graceDays === undefined ? {} : { graceDays: normalizeSubscriptionGraceDays(updates.graceDays) }), updatedAt: serverTimestamp() });
+  pushChangeToPortal();
+}
+
+/**
+ * Mudança feita na Central Admin do Hub vai na hora para a Central do Portal
+ * (sem esperar o envio automático de 15 minutos). Falha aqui não desfaz a
+ * alteração: o envio agendado tenta de novo.
+ */
+function pushChangeToPortal() {
+  void syncPortalSnapshot().catch(() => undefined);
 }
 
 export type AddAiCreditsResponse = {
@@ -243,6 +254,7 @@ export async function confirmTenantPayment(tenantId: string, payment: Omit<Platf
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+  pushChangeToPortal();
 }
 
 export async function syncPortalSnapshot(): Promise<PortalSnapshotSyncResponse> {

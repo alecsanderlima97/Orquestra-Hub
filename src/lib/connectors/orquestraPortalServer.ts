@@ -7,7 +7,7 @@ const SOURCE_SYSTEM = "orquestra_hub" as const;
 const CONTRACT_VERSION = "v1" as const;
 const DATA_VERSION = 1;
 const ONLINE_WINDOW_MS = 2 * 60 * 1000;
-const PLATFORM_ADMIN_EMAIL = "orquestracs@gmail.com";
+import { isPlatformAdminEmail } from "@/lib/platformAdmins";
 
 type FirestoreData = Record<string, unknown>;
 
@@ -43,7 +43,7 @@ function deviceValue(data: FirestoreData) {
 }
 
 function isPlatformAdmin(data: FirestoreData) {
-  return stringValue(data.email)?.toLowerCase() === PLATFORM_ADMIN_EMAIL;
+  return isPlatformAdminEmail(stringValue(data.email));
 }
 
 function isOnline(value: string | null, now: number) {

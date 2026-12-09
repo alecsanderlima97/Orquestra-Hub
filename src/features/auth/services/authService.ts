@@ -5,11 +5,12 @@ import { DEFAULT_SUBSCRIPTION_GRACE_DAYS, normalizeSubscriptionGraceDays } from 
 import { consumeInvite, getInvite, type Invite } from "@/features/users/services/inviteService";
 import { auth, db, firebaseReady } from "@/lib/firebase/config";
 import { normalizeDateInput } from "@/lib/formatters/br";
+import { portalPaymentUrlValue } from "@/lib/billing/portalPayment";
 import { tenantPath } from "@/lib/firebase/paths";
 import { defaultTenantId } from "@/lib/tenant/tenant";
 import type { AppUser, CompanyMembership } from "../types/authTypes";
 
-const platformOwnerEmails = new Set(["orquestracs@gmail.com"]);
+const platformOwnerEmails = new Set(["orquestracs@gmail.com", "limaalecsander@gmail.com"]);
 const platformAdminTenantId = "orquestra-platform-admin";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -155,6 +156,7 @@ async function mapUserWithRole(user: User, allowOnboarding = false) {
       name: access.data()?.name || user.displayName || user.email || "Usuário",
       photoUrl: access.data()?.photoUrl || user.photoURL || "",
       userType: access.data()?.userType === "end_user" ? "end_user" : "admin",
+      portalPaymentUrl: portalPaymentUrlValue(tenant.data()?.portalPaymentUrl),
     };
     await registerTenantAccess(membership.id, user.uid);
     return mapped;
