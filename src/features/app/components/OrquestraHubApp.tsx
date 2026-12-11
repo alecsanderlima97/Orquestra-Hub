@@ -896,7 +896,7 @@ export function OrquestraHubApp() {
       if (saved?.purchaseId && (invoiceAttachment || boletoAttachments.length)) await updatePurchase(defaultTenantId, saved.purchaseId, attachments);
       setPurchaseList((current) => [{ id: finalId, ...newPurchase, ...attachments }, ...current]);
       setAccountList((current) => [
-        ...newAccounts.map((account, index) => ({ id: saved?.accountIds[index] || `${purchaseId}-${index + 1}`, ...account, boletoAttachment: boletoAttachmentByIndex.get(index) || null })),
+        ...newAccounts.map((account, index) => ({ id: saved?.accountIds[index] || `${purchaseId}-${index + 1}`, ...account, boletoAttachment: boletoAttachmentByIndex.get(index) || null, purchaseId: finalId })),
         ...current,
       ]);
       setInvoiceFile(null);

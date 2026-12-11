@@ -64,10 +64,10 @@ export function PurchaseForm({ aiBusy = false, aiMessage, onAiFile, boletoFiles,
       </div>
       <TextField label="Número da nota" onChange={(event) => onChange({ ...form, invoiceNumber: event.target.value.toLocaleUpperCase("pt-BR") })} placeholder="NF 0000" value={form.invoiceNumber} />
       <TextField label="Descrição dos produtos" onBlur={() => onChange({ ...form, description: toTitleCaseBR(form.description) })} onChange={(event) => onChange({ ...form, description: event.target.value })} placeholder="Ex.: Vestidos, calças e acessórios" value={form.description} />
-      <TextField label="Valor da parcela" onChange={(event) => { const value = formatBRL(event.target.value); setInstallmentAmount(value); onChange({ ...form, total: totalFromInstallment(value, installmentCount) }); }} placeholder="R$ 0,00" value={shownInstallment} />
       <TextField label="Valor total" onBlur={() => onChange({ ...form, total: formatBRL(form.total) })} onChange={(event) => { setInstallmentAmount(null); onChange({ ...form, total: formatBRL(event.target.value) }); }} placeholder="R$ 0,00" value={form.total} />
-      <TextField label="Data da compra" onChange={(event) => onChange({ ...form, issueDate: event.target.value })} placeholder="dd/mm/aaaa" type="date" value={form.issueDate} />
       <TextField label="Parcelas" onChange={(event) => { const count = Math.max(Number(event.target.value) || 1, 1); onChange({ ...form, installmentDueDates: buildDueDates(form.dueDate, event.target.value), installments: event.target.value, ...(installmentAmount !== null ? { total: totalFromInstallment(installmentAmount, count) } : {}) }); }} placeholder="1" type="number" value={form.installments} />
+      <TextField label="Valor da parcela" onChange={(event) => { const value = formatBRL(event.target.value); setInstallmentAmount(value); onChange({ ...form, total: totalFromInstallment(value, installmentCount) }); }} placeholder="R$ 0,00" value={shownInstallment} />
+      <TextField label="Data da compra" onChange={(event) => onChange({ ...form, issueDate: event.target.value })} placeholder="dd/mm/aaaa" type="date" value={form.issueDate} />
       <TextField label="Primeiro vencimento" onChange={(event) => onChange({ ...form, dueDate: event.target.value, installmentDueDates: buildDueDates(event.target.value, form.installments) })} placeholder="dd/mm/aaaa" type="date" value={form.dueDate} />
     </div>
     {parseBRL(form.total) > 0 ? <p className="mt-4 rounded-md border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm text-slate-800" aria-live="polite">
