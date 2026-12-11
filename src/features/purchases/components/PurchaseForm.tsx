@@ -1,9 +1,10 @@
 import { FileText, Paperclip } from "lucide-react";
+import { useState } from "react";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { SelectField } from "@/components/ui/SelectField";
 import { TextField } from "@/components/ui/TextField";
 import { DocumentAiReader } from "@/features/ai/components/DocumentAiReader";
-import { formatBRL, toTitleCaseBR } from "@/lib/formatters/br";
+import { formatBRL, parseBRL, toTitleCaseBR } from "@/lib/formatters/br";
 
 export type PurchaseFormState = { categoryId: string; dailyInterestAmount: string; dailyInterestPercent: string; description: string; dueDate: string; installmentDueDates: string[]; installments: string; invoiceNumber: string; issueDate: string; lateFeeAmount: string; lateFeePercent: string; protestAfterDays: string; store: string; supplier: string; total: string };
 const accept = "application/pdf,image/jpeg,image/png,image/webp";
@@ -15,6 +16,11 @@ function addMonthsInput(date: string, months: number) {
   return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
 }
 
+/** Valor de cada parcela × quantidade, em centavos para não perder arredondamento. */
+function totalFromInstallment(installment: string, count: number) {
+  return formatBRL((Math.round(parseBRL(installment) * 100) * count) / 100);
+}
+
 function buildDueDates(firstDueDate: string, installments: string) {
   const count = Math.max(Number(installments) || 1, 1);
   return Array.from({ length: count }, (_, index) => addMonthsInput(firstDueDate, index));
@@ -23,6 +29,11 @@ function buildDueDates(firstDueDate: string, installments: string) {
 export function PurchaseForm({ aiBusy = false, aiMessage, onAiFile, boletoFiles, categoryError, categoryOptions, error, form, invoiceFile, newCategoryName, onBoletoFilesChange, onCategoryCreate, onChange, onInvoiceFileChange, onNewCategoryNameChange, onSubmit, storeOptions, supplierOptions }: { aiBusy?: boolean; aiMessage?: string; onAiFile?: (file: File) => void; boletoFiles: Array<File | null>; categoryError?: string; categoryOptions: { id: string; name: string }[]; error?: string; form: PurchaseFormState; invoiceFile: File | null; newCategoryName: string; onBoletoFilesChange: (files: Array<File | null>) => void; onCategoryCreate: () => void; onChange: (form: PurchaseFormState) => void; onInvoiceFileChange: (file: File | null) => void; onNewCategoryNameChange: (value: string) => void; onSubmit: () => void; storeOptions: string[]; supplierOptions: string[] }) {
   const installmentCount = Math.max(Number(form.installments) || 1, 1);
   const dueDates = Array.from({ length: installmentCount }, (_, index) => form.installmentDueDates[index] || addMonthsInput(form.dueDate, index));
+  // Quando a pessoa digita o valor da parcela, ele fica fixo e o total = parcela × parcelas.
+  const [typedInstallment, setInstallmentAmount] = useState<string | null>(null);
+  // Se o total mudou por fora (IA, limpar formulário), volta a derivar a parcela do total.
+  const installmentAmount = typedInstallment !== null && totalFromInstallment(typedInstallment, installmentCount) === formatBRL(form.total) ? typedInstallment : null;
+  const shownInstallment = installmentAmount ?? formatBRL(parseBRL(form.total) / installmentCount);
 
   return <form className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
     {onAiFile ? <div className="mb-5"><DocumentAiReader busy={aiBusy} description="Envie a nota fiscal ou o boleto em PDF/foto e a IA preenche número, valor, datas, parcelas e regras de atraso." message={aiMessage} onFile={onAiFile} title="Preencher compra com IA" /></div> : null}
@@ -45,9 +56,10 @@ export function PurchaseForm({ aiBusy = false, aiMessage, onAiFile, boletoFiles,
       </div>
       <TextField label="Número da nota" onChange={(event) => onChange({ ...form, invoiceNumber: event.target.value.toLocaleUpperCase("pt-BR") })} placeholder="NF 0000" value={form.invoiceNumber} />
       <TextField label="Descrição dos produtos" onBlur={() => onChange({ ...form, description: toTitleCaseBR(form.description) })} onChange={(event) => onChange({ ...form, description: event.target.value })} placeholder="Ex.: Vestidos, calças e acessórios" value={form.description} />
-      <TextField label="Valor total" onBlur={() => onChange({ ...form, total: formatBRL(form.total) })} onChange={(event) => onChange({ ...form, total: formatBRL(event.target.value) })} placeholder="R$ 0,00" value={form.total} />
+      <TextField label="Valor da parcela" onChange={(event) => { const value = formatBRL(event.target.value); setInstallmentAmount(value); onChange({ ...form, total: totalFromInstallment(value, installmentCount) }); }} placeholder="R$ 0,00" value={shownInstallment} />
+      <TextField label="Valor total" onBlur={() => onChange({ ...form, total: formatBRL(form.total) })} onChange={(event) => { setInstallmentAmount(null); onChange({ ...form, total: formatBRL(event.target.value) }); }} placeholder="R$ 0,00" value={form.total} />
       <TextField label="Data da compra" onChange={(event) => onChange({ ...form, issueDate: event.target.value })} placeholder="dd/mm/aaaa" type="date" value={form.issueDate} />
-      <TextField label="Parcelas" onChange={(event) => onChange({ ...form, installmentDueDates: buildDueDates(form.dueDate, event.target.value), installments: event.target.value })} placeholder="1" type="number" value={form.installments} />
+      <TextField label="Parcelas" onChange={(event) => { const count = Math.max(Number(event.target.value) || 1, 1); onChange({ ...form, installmentDueDates: buildDueDates(form.dueDate, event.target.value), installments: event.target.value, ...(installmentAmount !== null ? { total: totalFromInstallment(installmentAmount, count) } : {}) }); }} placeholder="1" type="number" value={form.installments} />
       <TextField label="Primeiro vencimento" onChange={(event) => onChange({ ...form, dueDate: event.target.value, installmentDueDates: buildDueDates(event.target.value, form.installments) })} placeholder="dd/mm/aaaa" type="date" value={form.dueDate} />
     </div>
     {installmentCount > 1 ? <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4">
