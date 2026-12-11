@@ -21,6 +21,13 @@ function totalFromInstallment(installment: string, count: number) {
   return formatBRL((Math.round(parseBRL(installment) * 100) * count) / 100);
 }
 
+/** Mesma divisão usada ao salvar: centavos que sobram vão nas primeiras parcelas. */
+function splitInstallments(total: string, count: number) {
+  const cents = Math.round(parseBRL(total) * 100);
+  const base = Math.floor(cents / count);
+  return Array.from({ length: count }, (_, index) => (base + (index < cents % count ? 1 : 0)) / 100);
+}
+
 function buildDueDates(firstDueDate: string, installments: string) {
   const count = Math.max(Number(installments) || 1, 1);
   return Array.from({ length: count }, (_, index) => addMonthsInput(firstDueDate, index));
@@ -34,6 +41,7 @@ export function PurchaseForm({ aiBusy = false, aiMessage, onAiFile, boletoFiles,
   // Se o total mudou por fora (IA, limpar formulário), volta a derivar a parcela do total.
   const installmentAmount = typedInstallment !== null && totalFromInstallment(typedInstallment, installmentCount) === formatBRL(form.total) ? typedInstallment : null;
   const shownInstallment = installmentAmount ?? formatBRL(parseBRL(form.total) / installmentCount);
+  const installmentValues = splitInstallments(form.total, installmentCount);
 
   return <form className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
     {onAiFile ? <div className="mb-5"><DocumentAiReader busy={aiBusy} description="Envie a nota fiscal ou o boleto em PDF/foto e a IA preenche número, valor, datas, parcelas e regras de atraso." message={aiMessage} onFile={onAiFile} title="Preencher compra com IA" /></div> : null}
@@ -62,6 +70,9 @@ export function PurchaseForm({ aiBusy = false, aiMessage, onAiFile, boletoFiles,
       <TextField label="Parcelas" onChange={(event) => { const count = Math.max(Number(event.target.value) || 1, 1); onChange({ ...form, installmentDueDates: buildDueDates(form.dueDate, event.target.value), installments: event.target.value, ...(installmentAmount !== null ? { total: totalFromInstallment(installmentAmount, count) } : {}) }); }} placeholder="1" type="number" value={form.installments} />
       <TextField label="Primeiro vencimento" onChange={(event) => onChange({ ...form, dueDate: event.target.value, installmentDueDates: buildDueDates(event.target.value, form.installments) })} placeholder="dd/mm/aaaa" type="date" value={form.dueDate} />
     </div>
+    {parseBRL(form.total) > 0 ? <p className="mt-4 rounded-md border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm text-slate-800" aria-live="polite">
+      <strong>{installmentCount}x</strong> de <strong>{formatBRL(installmentValues[0])}</strong>{installmentValues.some((value) => value !== installmentValues[0]) ? <> (algumas de {formatBRL(installmentValues[installmentCount - 1])})</> : null} · Total <strong>{formatBRL(form.total)}</strong>
+    </p> : null}
     {installmentCount > 1 ? <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -74,7 +85,7 @@ export function PurchaseForm({ aiBusy = false, aiMessage, onAiFile, boletoFiles,
         {dueDates.map((dueDate, index) => (
           <TextField
             key={index}
-            label={`Parcela ${index + 1}/${installmentCount}`}
+            label={`Parcela ${index + 1}/${installmentCount} · ${formatBRL(installmentValues[index])}`}
             onChange={(event) => {
               const nextDueDates = [...dueDates];
               nextDueDates[index] = event.target.value;
