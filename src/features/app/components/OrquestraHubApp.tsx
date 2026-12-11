@@ -59,7 +59,7 @@ import type { FinancialCategory } from "@/features/financial-categories/types/fi
 import { PurchaseForm } from "@/features/purchases/components/PurchaseForm";
 import type { PurchaseFormState } from "@/features/purchases/components/PurchaseForm";
 import { PurchasesTable } from "@/features/purchases/components/PurchasesTable";
-import { createAccountsForPurchase, createPurchaseWithAccounts, deletePurchaseWithAccounts, listPurchases, updatePurchase } from "@/features/purchases/services/purchaseService";
+import { createPurchaseWithAccounts, deletePurchaseWithAccounts, listPurchases, updatePurchase } from "@/features/purchases/services/purchaseService";
 import { deletePurchaseAttachment, uploadPurchaseAttachment } from "@/features/purchases/services/purchaseAttachmentService";
 import type { Purchase } from "@/features/purchases/types/purchaseTypes";
 import type { PurchaseAttachment } from "@/features/purchases/types/purchaseTypes";
@@ -493,10 +493,6 @@ export function OrquestraHubApp() {
   const visibleStoreOpenSummary = showAllStoreSummary ? storeOpenSummary : storeOpenSummary.slice(0, DEFAULT_LIST_LIMIT);
   const overdueTotal = accountList.filter((item) => item.status !== "Pago" && accountDueTime(item.dueDate) < todayTime).reduce((total, item) => total + parseMoney(item.amount), 0);
   const financialAlerts = buildFinancialAlerts(accountList, fixedExpenses);
-  const purchasesWithoutAccounts = useMemo(() => {
-    const linked = new Set(accountList.map((account) => account.purchaseId).filter(Boolean));
-    return new Set(purchaseList.filter((purchase) => !linked.has(purchase.id)).map((purchase) => purchase.id));
-  }, [accountList, purchaseList]);
   const projectedFixedAccounts = useMemo(() => projectFixedExpenseAccounts(fixedExpenses, accountList, todaySaoPaulo()), [fixedExpenses, accountList]);
   // Previstas só entram quando a pessoa olha para meses futuros (Próximos meses ou um mês específico).
   const showProjected = accountFilters.month !== monthFilterAll && accountFilters.month !== monthFilterThisMonth;
@@ -915,35 +911,6 @@ export function OrquestraHubApp() {
       metadata: { module: "financeiro" },
     });
     setShowPurchaseForm(false);
-  }
-
-  /** Recupera compras que foram salvas sem as parcelas (falha antiga ao lançar sem categoria). */
-  async function generatePurchaseInstallments(purchase: Purchase, firstDueDate: string) {
-    if (!user || !firstDueDate) return;
-    if (accountList.some((account) => account.purchaseId === purchase.id)) return;
-    const installments = Math.max(1, Number(purchase.installments) || 1);
-    const amounts = splitCents(parseBRL(purchase.total), installments);
-    const accounts: Omit<AccountPayable, "id">[] = Array.from({ length: installments }, (_, index) => ({
-      amount: money.format(amounts[index]),
-      dueDate: addMonths(firstDueDate, index),
-      installment: `${index + 1}/${installments}`,
-      invoiceNumber: purchase.invoiceNumber,
-      purchaseId: purchase.id,
-      status: "Aberto" as const,
-      store: purchase.store,
-      supplier: purchase.supplier,
-    }));
-    try {
-      const persist = firebaseReady && user.id !== demoUserId;
-      const ids = persist ? await createAccountsForPurchase(defaultTenantId, purchase.id, accounts) : null;
-      setAccountList((current) => [...accounts.map((account, index) => ({ ...account, id: ids?.[index] || `${purchase.id}-${index + 1}` })), ...current]);
-      await recordChange(defaultTenantId, user, "criou", "compra", purchase.id, {
-        details: `Parcelas geradas para a nota ${purchase.invoiceNumber} · ${purchase.supplier} · ${installments} parcela(s)`,
-        metadata: { module: "financeiro" },
-      });
-    } catch {
-      setFormErrors((errors) => ({ ...errors, purchase: "Não foi possível gerar as parcelas desta compra. Tente novamente." }));
-    }
   }
 
   async function addFixedExpense() {
@@ -1880,8 +1847,6 @@ export function OrquestraHubApp() {
             onEdit={canWrite ? (item) => setEditTarget({ kind: "purchase", item }) : undefined}
             onReplaceInvoice={canWrite ? replaceInvoiceAttachment : undefined}
             purchases={filteredPurchases}
-            missingInstallmentIds={purchasesWithoutAccounts}
-            onGenerateInstallments={canWrite ? generatePurchaseInstallments : undefined}
           />
         </Section>
 
