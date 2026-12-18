@@ -77,11 +77,7 @@ export function AccountsPayableTable({
 }) {
   const [sort, setSort] = useState<{ direction: SortDirection; key: AccountSortKey }>({ direction: "asc", key: "dueDate" });
   const [quick, setQuick] = useState<QuickSortValue | null>("near");
-  const orderedAccounts = useMemo(() => quick ? applyQuickSort(accounts, quick, (item) => parseDateBR(item.dueDate).getTime(), (item) => parseBRL(item.amount))
-    // Ordenando por data, contas pagas vão para o fim para não esconder as próximas a pagar.
-    .toSorted((a, b) => (quick === "near" || quick === "far") && (a.status === "Pago") !== (b.status === "Pago") ? (a.status === "Pago" ? 1 : -1) : 0) : accounts.toSorted((a, b) => {
-    // Na ordem padrão por vencimento, contas pagas vão para o fim para não esconder as próximas a pagar.
-    if (sort.key === "dueDate" && (a.status === "Pago") !== (b.status === "Pago")) return a.status === "Pago" ? 1 : -1;
+  const orderedAccounts = useMemo(() => quick ? applyQuickSort(accounts, quick, (item) => parseDateBR(item.dueDate).getTime(), (item) => parseBRL(item.amount)) : accounts.toSorted((a, b) => {
     const left = sort.key === "amount" ? parseBRL(a.amount) : sort.key === "dueDate" ? parseDateBR(a.dueDate).getTime() : (a[sort.key] || "");
     const right = sort.key === "amount" ? parseBRL(b.amount) : sort.key === "dueDate" ? parseDateBR(b.dueDate).getTime() : (b[sort.key] || "");
     const comparison = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), "pt-BR", { numeric: true, sensitivity: "base" });

@@ -2,25 +2,26 @@
 
 import { ArrowDownUp } from "lucide-react";
 
-/** near = data mais próxima de hoje primeiro; far = mais distante primeiro. */
+/** near = vencimento cronologicamente mais próximo; far = mais distante primeiro. */
 export type QuickSortValue = "near" | "far" | "high" | "low";
 
 const invert: Record<QuickSortValue, QuickSortValue> = { far: "near", high: "low", low: "high", near: "far" };
 
-function startOfToday() {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+function compareDates(left: number, right: number, descending: boolean) {
+  const leftIsValid = Number.isFinite(left);
+  const rightIsValid = Number.isFinite(right);
+  if (!leftIsValid && !rightIsValid) return 0;
+  if (!leftIsValid) return 1;
+  if (!rightIsValid) return -1;
+  const comparison = left - right;
+  return descending ? -comparison : comparison;
 }
 
 /** Ordena pela escolha rápida. Retorna a lista original quando nenhuma escolha está ativa. */
 export function applyQuickSort<T>(items: T[], mode: QuickSortValue | null, getTime: (item: T) => number, getAmount: (item: T) => number) {
   if (!mode) return items;
   if (mode === "high" || mode === "low") return items.toSorted((a, b) => (mode === "high" ? getAmount(b) - getAmount(a) : getAmount(a) - getAmount(b)));
-  const today = startOfToday();
-  return items.toSorted((a, b) => {
-    const diff = Math.abs(getTime(a) - today) - Math.abs(getTime(b) - today);
-    return mode === "near" ? diff : -diff;
-  });
+  return items.toSorted((a, b) => compareDates(getTime(a), getTime(b), mode === "far"));
 }
 
 /** Data (mais próximos ↔ mais distantes pela setinha) e valor. Igual no celular e no computador. */
