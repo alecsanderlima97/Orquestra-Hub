@@ -21,21 +21,75 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.email == get(/databases/$(database)/documents/tenants/$(tenantId)).data.contactEmail;
     }
-    function hasActiveInvite(code, tenantId) {
+    function inviteData(code) { return get(/databases/$(database)/documents/invites/$(code)).data; }
+    function inviteIsOpen(invite) { return invite.status == 'Ativo' && invite.expiresAt > request.time; }
+    // Convite que abre uma empresa nova (criado pela Orquestra.cs) x convite de equipe (criado pelo dono da empresa).
+    function inviteOpensCompany(invite) { return invite.get('inviteType', 'user') == 'commercial' || invite.get('tenantId', null) == null; }
+    // Convite de equipe vale so para a empresa e o perfil que estao nele.
+    function hasTeamInvite(code, tenantId, memberRole) {
       return exists(/databases/$(database)/documents/invites/$(code))
-        && get(/databases/$(database)/documents/invites/$(code)).data.status == 'Ativo'
-        && get(/databases/$(database)/documents/invites/$(code)).data.expiresAt > request.time
-        && (get(/databases/$(database)/documents/invites/$(code)).data.inviteType == 'commercial'
-          || get(/databases/$(database)/documents/invites/$(code)).data.tenantId == tenantId);
+        && inviteIsOpen(inviteData(code))
+        && !inviteOpensCompany(inviteData(code))
+        && inviteData(code).tenantId == tenantId
+        && inviteData(code).role == memberRole;
+    }
+
+    // Plano, preco e creditos espelham src/features/plans/planRules.ts (firestoreRules.test.ts confere).
+    function planOf(planId) { return planId in ['inicial', 'medio', 'premium'] ? planId : 'medio'; }
+    function planCredits(planId) { return {'inicial': 0, 'medio': 15, 'premium': 100}[planId]; }
+    function planPrice(planId) { return {'inicial': 'R$ 75,00', 'medio': 'R$ 120,00', 'premium': 'R$ 299,00'}[planId]; }
+    function startsWithPlanCredits(credits, planId) {
+      return credits.keys().hasOnly(['balance', 'bonus', 'included', 'renewalMonth', 'status', 'used'])
+        && credits.balance == planCredits(planId)
+        && credits.included == planCredits(planId)
+        && credits.bonus == 0
+        && credits.used == 0;
+    }
+    function validNewCompany(data) {
+      return data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 200
+        && data.status == 'Ativo'
+        && data.planId in ['inicial', 'medio', 'premium']
+        && startsWithPlanCredits(data.aiCredits, data.planId);
+    }
+    // Quem ja usa o Hub abre outra empresa no plano padrao.
+    function isDefaultCompany(data) {
+      return data.keys().hasOnly(['aiCredits', 'createdAt', 'name', 'ownerId', 'planId', 'receiptRequiredOnPayment', 'status', 'subscriptionStatus'])
+        && data.planId == 'medio'
+        && data.subscriptionStatus == 'ativo';
+    }
+    // Empresa aberta com convite comercial: plano, preco, vencimento e contato sao os do convite.
+    function isInvitedCompany(data) {
+      return exists(/databases/$(database)/documents/invites/$(data.inviteCode))
+        && inviteIsOpen(inviteData(data.inviteCode))
+        && inviteOpensCompany(inviteData(data.inviteCode))
+        && matchesInvite(data, inviteData(data.inviteCode));
+    }
+    function matchesInvite(data, invite) {
+      return data.keys().hasOnly(['address', 'addressComplement', 'addressNumber', 'aiCredits', 'billingDay', 'cep', 'city', 'commercialNotes',
+          'contactEmail', 'contactName', 'contactPhone', 'createdAt', 'document', 'documentType', 'firstBillingDate', 'graceDays', 'inviteCode',
+          'legalName', 'mapUrl', 'monthlyFee', 'name', 'neighborhood', 'nextBillingDate', 'ownerId', 'paymentMethod', 'planId',
+          'receiptRequiredOnPayment', 'startDate', 'state', 'status', 'subscriptionStatus', 'tradeName'])
+        && data.planId == planOf(invite.get('planId', 'medio'))
+        && data.subscriptionStatus == invite.get('subscriptionStatus', 'trial')
+        && data.monthlyFee == (invite.get('monthlyFee', '') == '' ? planPrice(data.planId) : invite.monthlyFee)
+        && data.graceDays is int && data.graceDays >= 0 && data.graceDays <= invite.get('graceDays', 5)
+        && data.nextBillingDate == invite.get('nextBillingDate', '')
+        && data.firstBillingDate == invite.get('nextBillingDate', '')
+        && data.contactEmail == invite.get('contactEmail', '');
     }
     function canWrite(tenantId) { return isPlatformOwner() || isTenantOwner(tenantId) || isTenantPrimaryContact(tenantId) || (belongsToTenant(tenantId) && role(tenantId) in ['Proprietário', 'Dono', 'Financeiro']); }
     function isOwner(tenantId) { return isPlatformOwner() || isTenantOwner(tenantId) || isTenantPrimaryContact(tenantId) || (belongsToTenant(tenantId) && role(tenantId) in ['Proprietário', 'Dono']); }
 
     match /tenants/{tenantId} {
       allow read: if isPlatformOwner() || belongsToTenant(tenantId);
-      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
-      allow update: if ((isPlatformOwner() || isOwner(tenantId))
+      allow create: if signedIn() && validNewCompany(request.resource.data)
+        && (isDefaultCompany(request.resource.data) || isInvitedCompany(request.resource.data));
+      // Plano, cobranca, creditos, dono e contato so mudam pela Orquestra.cs ou pelo servidor.
+      allow update: if (isPlatformOwner()
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['aiCredits']))
+        || (isOwner(tenantId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'receiptRequiredOnPayment', 'updatedAt', 'lastAccessAt', 'lastSeenAt']))
         || (belongsToTenant(tenantId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAccessAt', 'lastSeenAt']));
       allow delete: if false;
@@ -46,8 +100,9 @@ service cloud.firestore {
         allow read: if isPlatformOwner() || belongsToTenant(tenantId);
         allow create: if signedIn() && request.auth.uid == userId
           && (isPlatformOwner()
-            || get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerId == request.auth.uid
-            || hasActiveInvite(request.resource.data.inviteCode, tenantId));
+            || (isTenantOwner(tenantId) && request.resource.data.role == 'Proprietário')
+            || (hasTeamInvite(request.resource.data.inviteCode, tenantId, request.resource.data.role)
+              && request.resource.data.email.lower() == request.auth.token.email.lower()));
         allow update: if isOwner(tenantId) || (request.auth.uid == userId && request.resource.data.role == resource.data.role);
       }
 
@@ -92,10 +147,10 @@ service cloud.firestore {
 
     match /userTenants/{userId}/memberships/{tenantId} {
       allow read: if signedIn() && request.auth.uid == userId;
+      // O acesso em tenants/{empresa}/users e gravado antes; o vinculo repete o mesmo perfil.
       allow create: if signedIn() && request.auth.uid == userId
-        && (exists(/databases/$(database)/documents/tenants/$(tenantId)/users/$(userId))
-          || get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerId == request.auth.uid
-          || hasActiveInvite(request.resource.data.inviteCode, tenantId));
+        && belongsToTenant(tenantId)
+        && request.resource.data.role == role(tenantId);
       allow update: if signedIn()
         && request.auth.uid == userId
         && isOwner(tenantId)
@@ -109,15 +164,25 @@ service cloud.firestore {
     }
 
     match /invites/{code} {
-      allow read: if signedIn() && (resource.data.status == 'Ativo' || resource.data.tenantId == null || isOwner(resource.data.tenantId));
-      allow create: if signedIn() && (isPlatformOwner() || isOwner(request.resource.data.tenantId));
+      // Com o codigo em maos le aquele convite; listar, so a propria empresa ou a Orquestra.cs.
+      allow get: if signedIn() && (isPlatformOwner()
+        || resource == null || inviteIsOpen(resource.data) || isOwner(resource.data.tenantId));
+      allow list: if signedIn() && (isPlatformOwner() || isOwner(resource.data.tenantId));
+      allow create: if signedIn() && (isPlatformOwner()
+        || (isOwner(request.resource.data.tenantId)
+          && request.resource.data.keys().hasOnly(['code', 'companyName', 'createdAt', 'expiresAt', 'role', 'status', 'tenantId'])
+          && request.resource.data.role in ['Proprietário', 'Financeiro', 'Consulta']
+          && request.resource.data.status == 'Ativo'
+          && request.resource.data.expiresAt <= request.time + duration.value(10, 'd')));
       allow update: if signedIn() && (
         isPlatformOwner()
-        || (resource.data.tenantId != null && isOwner(resource.data.tenantId))
-        || (resource.data.status == 'Ativo'
+        || (resource.data.get('tenantId', null) != null && isOwner(resource.data.tenantId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status == 'Cancelado')
+        || (inviteIsOpen(resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'usedAt', 'usedBy'])
           && request.resource.data.status == 'Usado'
-          && request.resource.data.usedBy == request.auth.uid
-          && request.resource.data.role == resource.data.role)
+          && request.resource.data.usedBy == request.auth.uid)
       );
       allow delete: if false;
     }

@@ -34,7 +34,7 @@ function renewalMonth() {
   return new Date().toISOString().slice(0, 7);
 }
 
-function tenantPayload(name: string, ownerId: string, invite: Invite) {
+function tenantPayload(name: string, ownerId: string, invite: Invite, inviteCode: string) {
   const plan = getPlanRules(invite.planId || defaultPlanId);
   return {
     address: invite.address || "",
@@ -53,6 +53,8 @@ function tenantPayload(name: string, ownerId: string, invite: Invite) {
     documentType: invite.documentType || "",
     firstBillingDate: invite.nextBillingDate || "",
     graceDays: normalizeSubscriptionGraceDays(invite.graceDays),
+    // As regras do Firestore conferem plano, preço e vencimento com este convite.
+    inviteCode,
     legalName: invite.legalName || "",
     mapUrl: invite.mapUrl || "",
     monthlyFee: invite.monthlyFee || plan.price,
@@ -207,7 +209,7 @@ export async function registerWithEmail(name: string, companyName: string, email
   const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, cleanPassword);
   try {
     await updateProfile(credential.user, { displayName: finalName });
-    if (createsCompany) await runFirebaseStep("Falha ao criar empresa", () => setDoc(doc(firestore, tenantPath(tenantId)), tenantPayload(tenantName, credential.user.uid, invite)));
+    if (createsCompany) await runFirebaseStep("Falha ao criar empresa", () => setDoc(doc(firestore, tenantPath(tenantId)), tenantPayload(tenantName, credential.user.uid, invite, normalizedInviteCode)));
     try {
       await runFirebaseStep("Falha ao criar usuário da empresa", () => setDoc(doc(firestore, `${tenantPath(tenantId)}/users/${credential.user.uid}`), {
         consent: { acceptedAt: serverTimestamp(), privacyVersion: "2026-06-15", termsVersion: "2026-06-15" },
@@ -267,7 +269,7 @@ export async function completeGoogleOnboarding(user: AppUser, companyName: strin
   const subscriptionStatus = invite.subscriptionStatus || "trial";
 
   await updateProfile(auth.currentUser, { displayName: finalUserName }).catch(() => undefined);
-  if (createsCompany) await runFirebaseStep("Falha ao criar empresa", () => setDoc(doc(firestore, tenantPath(tenantId)), tenantPayload(tenantName, user.id, invite), { merge: true }));
+  if (createsCompany) await runFirebaseStep("Falha ao criar empresa", () => setDoc(doc(firestore, tenantPath(tenantId)), tenantPayload(tenantName, user.id, invite, normalizedInviteCode), { merge: true }));
   await runFirebaseStep("Falha ao criar usuário da empresa", () => setDoc(doc(firestore, `${tenantPath(tenantId)}/users/${user.id}`), { consent: { acceptedAt: serverTimestamp(), privacyVersion: "2026-06-15", termsVersion: "2026-06-15" }, email: user.email, inviteCode: normalizedInviteCode, name: finalUserName, role, updatedAt: serverTimestamp(), userId: user.id, userType: "admin" }, { merge: true }));
   await runFirebaseStep("Falha ao vincular usuário à empresa", () => setDoc(doc(firestore, `userTenants/${user.id}/memberships/${tenantId}`), { companyName: tenantName, inviteCode: normalizedInviteCode, role, updatedAt: serverTimestamp() }, { merge: true }));
   await runFirebaseStep("Falha ao marcar convite como usado", () => consumeInvite(normalizedInviteCode, user.id));
